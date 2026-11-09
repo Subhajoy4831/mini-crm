@@ -1,6 +1,6 @@
-# WhatsApp CRM
+# Mini CRM
 
-A simple, WhatsApp-first CRM for micro-businesses (2-5 person teams).
+A simple, first CRM for micro-businesses (2-5 person teams).
 
 ## Status
 
