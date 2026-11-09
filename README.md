@@ -40,11 +40,3 @@ supabase/
 docs/         Product and technical notes
 ```
 
-## Getting Started
-
-1. Copy `.env.example` to `.env` and fill in values.
-2. Setup instructions will be added as each app is built.
-
-## License
-
-MIT
