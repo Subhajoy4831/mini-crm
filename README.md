@@ -4,19 +4,19 @@ A simple, first CRM for micro-businesses (2-5 person teams).
 
 ## Status
 
-Early development. Auth, team creation and teammate invites work. Nothing WhatsApp-related is built yet.
+Early development. Auth, teams, invites and manual contact management work. Nothing WhatsApp-related is built yet.
 
 ## MVP Progress
 
 - [x] Auth and team invite
+- [x] Fixed lead stages: New, In Talks, Won, Lost
+- [x] Notes and tags
+- [x] Search and filter
 - [ ] WhatsApp Business API integration (two-way, auto-logged)
 - [ ] Auto-created contacts
 - [ ] Shared team inbox with assignee
-- [ ] Fixed lead stages: New, In Talks, Won, Lost
-- [ ] Notes and tags
 - [ ] Follow-up reminders
 - [ ] Quick reply templates
-- [ ] Search and filter
 
 The database tables for every item above already exist (see [Database](#database)). What's left is the webhook and the UI.
 
@@ -118,6 +118,16 @@ npm run dev   # http://localhost:4000
 3. Onboarding shows the invite with a **Join** button. Accepting adds them to the team as a **member**.
 
 Invite emails aren't sent yet, so tell teammates which email to sign up with. Owners can also revoke pending invites and remove members.
+
+### Contacts
+
+- `/contacts` lists the team's contacts. Add one by hand with a name and phone number, change its stage straight from the list, and search by name or phone or filter by stage, assignee or tag.
+- `/contacts/[id]` shows one contact: edit name and phone, set the stage and assignee, add or remove tags, and write notes.
+- Phone numbers are stored as digits with the country code and no `+` (for example `919876543210`), the format WhatsApp uses. Each number can only appear once per team.
+
+### Messages
+
+Clients can only read `messages`. The API service writes them using the service-role key: the webhook saves incoming messages, and the API saves outgoing ones after Meta accepts the send.
 
 ## Database
 

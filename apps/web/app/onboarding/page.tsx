@@ -29,7 +29,7 @@ export default async function OnboardingPage() {
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-8 p-6">
       {pending.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h1 className="text-2xl font-semibold">You've been invited</h1>
+          <h1 className="text-2xl font-semibold">You&apos;ve been invited</h1>
           {pending.map((inv) => (
             <form
               key={inv.id}

@@ -13,6 +13,9 @@ export default async function Home() {
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">{team.name}</h1>
         <nav className="flex items-center gap-3">
+          <Link href="/contacts" className="text-sm underline">
+            Contacts
+          </Link>
           <Link href="/team" className="text-sm underline">
             Team
           </Link>
