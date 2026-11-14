@@ -4,7 +4,7 @@ A simple, first CRM for micro-businesses (2-5 person teams).
 
 ## Status
 
-Early development. Auth, teams, invites and manual contact management work. Nothing WhatsApp-related is built yet.
+Early development. Auth, teams, invites and contact management work. Incoming WhatsApp messages are received through the Meta Cloud API webhook and saved automatically (tested with Meta's test number). Sending replies and the inbox UI are not built yet.
 
 ## MVP Progress
 
@@ -12,13 +12,16 @@ Early development. Auth, teams, invites and manual contact management work. Noth
 - [x] Fixed lead stages: New, In Talks, Won, Lost
 - [x] Notes and tags
 - [x] Search and filter
-- [ ] WhatsApp Business API integration (two-way, auto-logged)
-- [ ] Auto-created contacts
-- [ ] Shared team inbox with assignee
+- [x] Contact assignee
+- [x] WhatsApp: receive messages (webhook, auto-logged)
+- [x] Auto-created contacts from incoming messages
+- [ ] WhatsApp: send replies
+- [ ] Shared team inbox (chat view with live updates)
+- [ ] Connect WhatsApp flow for customers (Embedded Signup)
 - [ ] Follow-up reminders
 - [ ] Quick reply templates
 
-The database tables for every item above already exist (see [Database](#database)). What's left is the webhook and the UI.
+The database tables for every item above already exist (see [Database](#database)). What's left is mostly UI and the sending side of the API.
 
 ## Stack
 
@@ -26,7 +29,7 @@ The database tables for every item above already exist (see [Database](#database
 - Backend: Node.js, Express, TypeScript (webhook + API service)
 - Database/Auth/Realtime: Supabase (PostgreSQL)
 - Jobs: BullMQ + Redis (planned)
-- WhatsApp: Meta Cloud API (planned)
+- WhatsApp: Meta Cloud API (receiving works, sending planned)
 - Payments: Razorpay (planned)
 
 ## Structure
@@ -51,7 +54,7 @@ docs/         Product and technical notes
 
 ### 1. Environment variables
 
-Copy `.env.example` to `.env` in the repo root and fill in the Supabase values. The WhatsApp, Redis and Razorpay values aren't needed yet.
+Copy `.env.example` to `.env` in the repo root and fill in the Supabase values. The API (`apps/api`) reads this file. The WhatsApp values are only needed for the webhook (see [WhatsApp setup](#5-whatsapp-setup-optional)). Redis and Razorpay aren't used yet.
 
 The web app reads its own `apps/web/.env.local`:
 
@@ -85,7 +88,7 @@ In the Supabase dashboard:
 
 ### 4. Run
 
-Only the web app is needed for now:
+Web app:
 
 ```bash
 cd apps/web
@@ -95,13 +98,79 @@ npm run dev
 
 Open http://localhost:3000.
 
-The API (`apps/api`) only has a `/health` route so far. You'll need it once the WhatsApp webhook is built:
+API (only needed for WhatsApp):
 
 ```bash
 cd apps/api
 npm install
 npm run dev   # http://localhost:4000
 ```
+
+The API refuses to start if `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_APP_SECRET` is missing from `.env`.
+
+### 5. WhatsApp setup (optional)
+
+This connects Meta's free test number so incoming messages show up in the CRM.
+
+**Meta side**
+
+1. At [developers.facebook.com](https://developers.facebook.com), create an app with the **Connect with customers through WhatsApp** use case and link your Meta business portfolio.
+2. In the WhatsApp use case, claim the test number. Copy the **Phone number ID** and **WhatsApp Business Account ID**, and add your own phone as a verified recipient.
+3. Copy the **App Secret** from App settings → Basic.
+
+**`.env`**
+
+```
+SUPABASE_SERVICE_ROLE_KEY=      # Supabase → Project Settings → API keys (secret)
+WHATSAPP_APP_SECRET=            # Meta Developer App Secret
+WHATSAPP_VERIFY_TOKEN=          # Any text
+WHATSAPP_PHONE_NUMBER_ID=       # Developer App Phone ID
+WHATSAPP_BUSINESS_ACCOUNT_ID=   # Developer App Business ID
+WHATSAPP_ACCESS_TOKEN=          # only needed for sending (not built yet)
+```
+
+**Link the number to your team** (Supabase SQL editor):
+
+```sql
+insert into whatsapp_accounts (team_id, phone_number_id, waba_id)
+select id, '<PHONE_NUMBER_ID>', '<WABA_ID>' from teams where name = '<your team name>';
+```
+
+**Expose the API and register the webhook**
+
+1. Run the API, then give it a public URL: `npx cloudflared tunnel --url http://localhost:4000` (or `ngrok http 4000`).
+2. In the app, open WhatsApp → **Configuration** → Webhook. Set the callback URL to `https://<tunnel>/webhooks/whatsapp`, enter your verify token, and click **Verify and save**.
+3. Under Webhook fields, **subscribe to `messages`**.
+4. Subscribe your app to the WhatsApp Business Account. Without this, Meta's **Test** button works but real messages never arrive:
+
+   ```bash
+   curl -X POST "https://graph.facebook.com/v21.0/<WABA_ID>/subscribed_apps" \
+     -H "Authorization: Bearer <WHATSAPP_ACCESS_TOKEN>"
+   ```
+
+5. Message the test number from your phone. The API logs `[whatsapp] stored text from +…` and the sender appears in Contacts.
+
+**Troubleshooting**
+
+| Log / symptom | Cause |
+|---|---|
+| `verification rejected` | Verify token in Meta doesn't match `WHATSAPP_VERIFY_TOKEN` |
+| `rejected: bad signature` | Wrong `WHATSAPP_APP_SECRET` |
+| `skipped … not linked to a team` | No `whatsapp_accounts` row for that phone number ID (expected for Meta's Test button, which uses a fake ID) |
+| Test button works, real messages don't | App not subscribed to the WhatsApp Business Account (step 4) |
+| Nothing arrives at all | Tunnel stopped or its URL changed: quick tunnels get a new URL on every restart, so re-save it in Meta |
+
+To check your setup:
+
+```bash
+# Apps subscribed to the WhatsApp Business Account (your app should be listed)
+curl "https://graph.facebook.com/v21.0/<WABA_ID>/subscribed_apps" -H "Authorization: Bearer <WHATSAPP_ACCESS_TOKEN>"
+
+# Your app's webhook URL and fields
+curl "https://graph.facebook.com/v21.0/<APP_ID>/subscriptions" -H "Authorization: Bearer <APP_ID>|<APP_SECRET>"
+```
+
+**Access tokens:** the token from the API Setup page expires after about 24 hours. For a permanent one, create a System User in Business settings (Users → System users), assign it your app and WhatsApp account, and generate a token with no expiry and the `whatsapp_business_messaging` and `whatsapp_business_management` permissions. Receiving messages doesn't need a token.
 
 ## How It Works
 
@@ -125,9 +194,25 @@ Invite emails aren't sent yet, so tell teammates which email to sign up with. Ow
 - `/contacts/[id]` shows one contact: edit name and phone, set the stage and assignee, add or remove tags, and write notes.
 - Phone numbers are stored as digits with the country code and no `+` (for example `919876543210`), the format WhatsApp uses. Each number can only appear once per team.
 
+### Incoming WhatsApp messages
+
+```
+Customer's WhatsApp → Meta Cloud API → POST /webhooks/whatsapp (apps/api) → ingest_whatsapp_message() → contacts + messages
+```
+
+1. Meta sends each event to `POST /webhooks/whatsapp` in `apps/api/src/whatsapp.ts`.
+2. The API checks the `X-Hub-Signature-256` header against `WHATSAPP_APP_SECRET` and rejects anything unsigned or forged. It replies `200` straight away, because Meta retries slow responses.
+3. For each message, it calls the `ingest_whatsapp_message` database function, which in one transaction:
+   - finds the team from the payload's `phone_number_id` (`whatsapp_accounts` table),
+   - creates the contact, or updates an existing one, using the sender's WhatsApp profile name if the contact has no name yet and updating `last_message_at`,
+   - inserts the message. `wa_message_id` is unique, so Meta's retries never create duplicates.
+4. Text, button and list replies are stored as text. Images, videos and documents are stored as a label such as `[image]` plus the caption, until media download is built. Delivery statuses are ignored for now.
+
+`GET /webhooks/whatsapp` answers Meta's one-time verification when you save the webhook URL.
+
 ### Messages
 
-Clients can only read `messages`. The API service writes them using the service-role key: the webhook saves incoming messages, and the API saves outgoing ones after Meta accepts the send.
+Clients can only read `messages`. The API writes them using the service-role key, which bypasses RLS. Today that's only the webhook saving incoming messages. Outgoing messages will be saved by the API once sending is built.
 
 ## Database
 
@@ -143,12 +228,15 @@ Migrations are in `supabase/migrations/`.
 | `notes` | Notes on a contact |
 | `reminders` | Follow-up reminders |
 | `templates` | Quick-reply templates |
+| `whatsapp_accounts` | Which team a WhatsApp number (`phone_number_id`) belongs to |
 
 Supabase stores login credentials in its own `auth.users` table, not in these tables.
 
 **Access control:**
 - Row-level security is on for every table, so users can only read and write rows that belong to their own team.
 - Only owners can invite, revoke invites, remove members or rename the team.
+- `messages` and `whatsapp_accounts` are read-only for users. Only the API (service role) writes them.
+- Any team member can add notes, but only a note's author can edit or delete it, and only its text can change.
 - The membership checks live in a `private` schema that the API doesn't expose.
 
 **Database functions** (signed-in users only):
@@ -157,3 +245,7 @@ Supabase stores login credentials in its own `auth.users` table, not in these ta
 - `my_pending_invites()`: lists invites addressed to the caller's email
 - `accept_invite(invite_id)`: joins the team; only the invited email can accept
 - `team_members_with_email(t)`: lists a team's members with their emails
+
+**API-only function** (service role):
+
+- `ingest_whatsapp_message(...)`: stores one incoming WhatsApp message, creating or updating the contact; repeats are ignored
