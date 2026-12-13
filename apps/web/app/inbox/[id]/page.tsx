@@ -4,8 +4,10 @@ import { requireTeam } from "@/lib/team";
 import { type Member } from "@/lib/contacts";
 import { ArrowLeftIcon, NoteIcon } from "@/components/icons";
 import { Avatar, secondaryButtonClass, StageBadge } from "@/components/ui";
-import { AssistPanel } from "../assist";
-import { Composer, type QuickReply } from "../composer";
+import { type QuickReply } from "../composer";
+import { MessageMedia } from "../message-media";
+import { GuideBanner } from "../guide-banner";
+import { ThreadFooter } from "../thread-footer";
 
 export const instant = false;
 
@@ -17,6 +19,9 @@ type TimelineItem =
       direction: "inbound" | "outbound";
       body: string | null;
       sentBy: string | null;
+      mediaId: string | null;
+      mediaKind: string | null;
+      mediaFilename: string | null;
     }
   | { kind: "note"; id: string; at: string; body: string; authorId: string | null };
 
@@ -24,7 +29,7 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
   const { id } = await props.params;
   const { supabase, team } = await requireTeam();
 
-  const [{ data: contact }, { data: messages }, { data: notes }, { data: templates }, { data: membersData }] =
+  const [{ data: contact }, messageResult, { data: notes }, { data: templates }, { data: membersData }] =
     await Promise.all([
       supabase
         .from("contacts")
@@ -32,11 +37,7 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
         .eq("id", id)
         .eq("team_id", team.id)
         .maybeSingle(),
-      supabase
-        .from("messages")
-        .select("id, direction, body, sent_by, created_at")
-        .eq("contact_id", id)
-        .order("created_at", { ascending: true }),
+      loadMessages(supabase, id),
       supabase
         .from("notes")
         .select("id, body, author_id, created_at")
@@ -53,13 +54,16 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
   const displayName = contact.name || `+${contact.phone}`;
 
   const items: TimelineItem[] = [
-    ...(messages ?? []).map((message) => ({
+    ...(messageResult ?? []).map((message) => ({
       kind: "message" as const,
       id: message.id,
       at: message.created_at,
       direction: message.direction as "inbound" | "outbound",
       body: message.body,
       sentBy: message.sent_by,
+      mediaId: message.media_id ?? null,
+      mediaKind: message.media_kind ?? null,
+      mediaFilename: message.media_filename ?? null,
     })),
     ...(notes ?? []).map((note) => ({
       kind: "note" as const,
@@ -97,6 +101,8 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
         </Link>
       </header>
 
+      <GuideBanner contactId={contact.id} />
+
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-5 sm:px-6">
         {items.length ? (
           items.map((item) =>
@@ -123,7 +129,7 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
                     : "self-start rounded-bl-sm border border-zinc-200/80 bg-white text-zinc-900 dark:border-zinc-800 dark:bg-[#131917] dark:text-zinc-100"
                 }`}
               >
-                <p className="whitespace-pre-wrap leading-relaxed">{item.body || "(empty)"}</p>
+                <MessageBody item={item} />
                 <p
                   className={`mt-1 text-[11px] ${
                     item.direction === "outbound" ? "text-emerald-100/85" : "text-zinc-400 dark:text-zinc-500"
@@ -147,8 +153,67 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
         )}
       </div>
 
-      <AssistPanel contactId={contact.id} />
-      <Composer contactId={contact.id} templates={(templates ?? []) as QuickReply[]} />
+      <ThreadFooter contactId={contact.id} templates={(templates ?? []) as QuickReply[]} />
     </div>
   );
+}
+
+type MessageRow = {
+  id: string;
+  direction: string;
+  body: string | null;
+  sent_by: string | null;
+  created_at: string;
+  media_id?: string | null;
+  media_kind?: string | null;
+  media_filename?: string | null;
+};
+
+async function loadMessages(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  contactId: string,
+): Promise<MessageRow[] | null> {
+  const withMedia = await supabase
+    .from("messages")
+    .select("id, direction, body, sent_by, created_at, media_id, media_kind, media_filename")
+    .eq("contact_id", contactId)
+    .order("created_at", { ascending: true });
+  if (!withMedia.error) return withMedia.data as MessageRow[] | null;
+  if (!/media_/i.test(withMedia.error.message)) return null;
+  const plain = await supabase
+    .from("messages")
+    .select("id, direction, body, sent_by, created_at")
+    .eq("contact_id", contactId)
+    .order("created_at", { ascending: true });
+  return plain.data as MessageRow[] | null;
+}
+
+function MessageBody({ item }: { item: Extract<TimelineItem, { kind: "message" }> }) {
+  const text = item.mediaId ? caption(item.body, item.mediaKind) : item.body;
+  return (
+    <div className="flex flex-col gap-2">
+      {item.mediaId && (
+        <MessageMedia
+          messageId={item.id}
+          kind={item.mediaKind}
+          filename={item.mediaFilename}
+          outbound={item.direction === "outbound"}
+        />
+      )}
+      {text ? (
+        <p className="whitespace-pre-wrap leading-relaxed">{text}</p>
+      ) : (
+        !item.mediaId && <p className="whitespace-pre-wrap leading-relaxed">(empty)</p>
+      )}
+    </div>
+  );
+}
+
+function caption(body: string | null, kind: string | null) {
+  if (!body) return null;
+  if (!kind) return body;
+  const label = `[${kind}]`;
+  if (body === label) return null;
+  if (body.startsWith(`${label} `)) return body.slice(label.length + 1).trim() || null;
+  return body;
 }

@@ -3,6 +3,7 @@ import { requireTeam } from "@/lib/team";
 import { AppShell } from "@/components/app-shell";
 import { CheckIcon, ClockIcon, ContactsIcon, InboxIcon } from "@/components/icons";
 import { Avatar, cardClass, primaryButtonClass, secondaryButtonClass, StageBadge } from "@/components/ui";
+import { DayAgent } from "./day-agent";
 import { completeReminder } from "./reminders/actions";
 
 export const instant = false;
@@ -144,6 +145,8 @@ export default async function Home() {
           tone={allQuiet.length > 0 ? "amber" : "neutral"}
         />
       </div>
+
+      <DayAgent />
 
       {/* Action Queues */}
       <div className="grid gap-5 lg:grid-cols-2">

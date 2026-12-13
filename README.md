@@ -4,7 +4,7 @@ A simple, first CRM for micro-businesses (2-5 person teams).
 
 ## Status
 
-Early development. Auth, teams, invites and contact management work. Incoming WhatsApp messages are received through the Meta Cloud API webhook and saved automatically (tested with Meta's test number). Sending replies and the inbox UI are not built yet.
+Early development. Auth, teams, contacts, a shared inbox, and text replies work. Incoming WhatsApp messages are saved from the Meta Cloud API webhook. Photos, videos, voice notes, and files can be opened in the thread. The owner can connect a WhatsApp number from the Team page when Embedded Signup is configured, and inviting a teammate sends them a sign-in email.
 
 ## MVP Progress
 
@@ -15,13 +15,15 @@ Early development. Auth, teams, invites and contact management work. Incoming Wh
 - [x] Contact assignee
 - [x] WhatsApp: receive messages (webhook, auto-logged)
 - [x] Auto-created contacts from incoming messages
-- [ ] WhatsApp: send replies
-- [ ] Shared team inbox (chat view with live updates)
-- [ ] Connect WhatsApp flow for customers (Embedded Signup)
-- [ ] Follow-up reminders
-- [ ] Quick reply templates
+- [x] WhatsApp: send text replies
+- [x] Shared team inbox (chat view with live updates)
+- [x] Open photos, videos, voice notes, and files customers send
+- [x] Connect a WhatsApp number from the Team page (Embedded Signup)
+- [x] Follow-up reminders
+- [x] Quick reply templates
+- [ ] Send images or documents
 
-The database tables for every item above already exist (see [Database](#database)). What's left is mostly UI and the sending side of the API.
+Apply the SQL migrations before opening files or connecting a number from the Team page (see [Database](#database)).
 
 ## Stack
 
@@ -29,7 +31,7 @@ The database tables for every item above already exist (see [Database](#database
 - Backend: Python, FastAPI (webhook + API service)
 - Database/Auth/Realtime: Supabase (PostgreSQL)
 - Jobs: BullMQ + Redis (planned)
-- WhatsApp: Meta Cloud API (receiving works, sending planned)
+- WhatsApp: Meta Cloud API (receive, send text, open inbound files)
 - Payments: Razorpay (planned)
 
 ## Structure
@@ -113,7 +115,7 @@ python -m venv .venv
 
 On macOS or Linux, use `.venv/bin/python` instead of `.venv\Scripts\python`. The API listens on http://localhost:4000.
 
-The API refuses to start if `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_APP_SECRET` is missing from `.env`. Reply drafts, summaries, and follow-up suggestions also need `OPENAI_API_KEY`. The API still starts without it; those buttons then explain that the key is missing.
+The API refuses to start if `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_APP_SECRET` is missing from `.env`. Reply drafts, summaries, follow-ups, file readings, stage and tag suggestions, quick-reply matches, and the home guide also need `OPENAI_API_KEY`. The API still starts without it; those buttons then explain that the key is missing.
 
 ### 5. WhatsApp setup (optional)
 
@@ -133,10 +135,13 @@ WHATSAPP_APP_SECRET=            # Meta Developer App Secret
 WHATSAPP_VERIFY_TOKEN=          # Any text
 WHATSAPP_PHONE_NUMBER_ID=       # Developer App Phone ID
 WHATSAPP_BUSINESS_ACCOUNT_ID=   # Developer App Business ID
-WHATSAPP_ACCESS_TOKEN=          # only needed for sending (not built yet)
+WHATSAPP_ACCESS_TOKEN=          # used when the team has no token of its own
+WHATSAPP_APP_ID=                # Embedded Signup, public
+WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID=
+APP_URL=http://localhost:3000   # origin in invite emails; allow it in Supabase redirect URLs
 ```
 
-**Link the number to your team** (Supabase SQL editor):
+**Link the number to your team.** The owner can connect it from **Team** when `WHATSAPP_APP_ID` and `WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID` are set. The API exchanges the code, stores the token in `whatsapp_secrets`, and subscribes the app. Until those two values are set, link the test number in the Supabase SQL editor:
 
 ```sql
 insert into whatsapp_accounts (team_id, phone_number_id, waba_id)
@@ -193,7 +198,9 @@ curl "https://graph.facebook.com/v21.0/<APP_ID>/subscriptions" -H "Authorization
 2. The teammate signs up or logs in with that same email.
 3. Onboarding shows the invite with a **Join** button. Accepting adds them to the team as a **member**.
 
-Invite emails aren't sent yet, so tell teammates which email to sign up with. Owners can also revoke pending invites and remove members.
+Mini CRM emails that address a sign-in link through Supabase Auth. A new person gets an invite email. Someone who already has an account gets a sign-in link. They join from the setup screen after they sign in. If the email cannot be sent, the invite is still saved and the page says so.
+
+The Supabase **Invite user** and **Magic link** templates need to open `/auth/confirm?token_hash={{ .TokenHash }}&type=invite` (use `magiclink` for the magic-link template), the same shape as sign-up confirmation. `APP_URL` is the origin those links return to. Owners can also revoke pending invites and remove members.
 
 ### Contacts
 
@@ -213,13 +220,13 @@ Customer's WhatsApp → Meta Cloud API → POST /webhooks/whatsapp (apps/api) �
    - finds the team from the payload's `phone_number_id` (`whatsapp_accounts` table),
    - creates the contact, or updates an existing one, using the sender's WhatsApp profile name if the contact has no name yet and updating `last_message_at`,
    - inserts the message. `wa_message_id` is unique, so Meta's retries never create duplicates.
-4. Text, button and list replies are stored as text. Images, videos and documents are stored as a label such as `[image]` plus the caption, until media download is built. Delivery statuses are ignored for now.
+4. Text, button and list replies are stored as text. Images, videos, voice notes, stickers, and documents keep a short label plus any caption, and store the media id so the thread can open the file. Delivery statuses are ignored for now. Opening a file needs the migration that adds `messages.media_id` and `whatsapp_secrets`.
 
 `GET /webhooks/whatsapp` answers Meta's one-time verification when you save the webhook URL.
 
 ### Messages
 
-Clients can only read `messages`. The API writes them using the service-role key, which bypasses RLS. Today that's only the webhook saving incoming messages. Outgoing messages will be saved by the API once sending is built.
+Clients can only read `messages`. The API writes them using the service-role key, which bypasses RLS: the webhook saves incoming messages, and `POST /messages/send` saves text replies. A file is downloaded when someone opens it. It is not stored in the database.
 
 ## Database
 
@@ -236,6 +243,7 @@ Migrations are in `supabase/migrations/`.
 | `reminders` | Follow-up reminders |
 | `templates` | Quick-reply templates |
 | `whatsapp_accounts` | Which team a WhatsApp number (`phone_number_id`) belongs to |
+| `whatsapp_secrets` | Per-team WhatsApp access token. No policies for signed-in users |
 
 Supabase stores login credentials in its own `auth.users` table, not in these tables.
 

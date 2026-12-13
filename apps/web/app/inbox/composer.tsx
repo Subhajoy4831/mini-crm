@@ -1,10 +1,12 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
+import { useRegisterInsert } from "./insert-reply";
 import { BoltIcon, SendIcon, SparklesIcon } from "@/components/icons";
 import { inputClass, primaryButtonClass } from "@/components/ui";
 import { draftReply } from "./ai-actions";
 import { sendReply, type SendState } from "./actions";
+import { advanceGuide } from "@/lib/guide";
 
 export type QuickReply = { id: string; title: string; body: string };
 
@@ -21,12 +23,16 @@ export function Composer({
   const [state, action, pending] = useActionState<SendState, FormData>(
     async (prev, formData) => {
       const result = await sendReply(prev, formData);
-      if (result?.ok) setBody("");
+      if (result?.ok) {
+        setBody("");
+        advanceGuide(contactId, "sent");
+      }
       return result;
     },
     undefined,
   );
   const formRef = useRef<HTMLFormElement>(null);
+  useRegisterInsert(setBody);
 
   async function onDraft() {
     setDrafting(true);

@@ -11,6 +11,11 @@ logger = logging.getLogger("uvicorn.error")
 
 def complete_json(system: str, user: str) -> dict:
     """Ask the model for one JSON object. Raises HTTPException on failure."""
+    return complete_json_content(system, user)
+
+
+def complete_json_content(system: str, content: str | list) -> dict:
+    """Same as complete_json, but the user message may include an image or a file."""
     if not env.openai_api_key:
         raise HTTPException(status_code=400, detail="OPENAI_API_KEY is not set")
 
@@ -24,10 +29,10 @@ def complete_json(system: str, user: str) -> dict:
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": system},
-                    {"role": "user", "content": user},
+                    {"role": "user", "content": content},
                 ],
             },
-            timeout=40,
+            timeout=60,
         )
     except httpx.HTTPError as err:
         logger.error("openai request failed: %s", err)
@@ -51,6 +56,35 @@ def complete_json(system: str, user: str) -> dict:
     if parsed is None:
         raise HTTPException(status_code=502, detail="The model returned something that was not JSON")
     return parsed
+
+
+def transcribe(data: bytes, filename: str, mime: str) -> str:
+    """Turn a voice note into text. The transcript is not stored here."""
+    if not env.openai_api_key:
+        raise HTTPException(status_code=400, detail="OPENAI_API_KEY is not set")
+    try:
+        response = httpx.post(
+            "https://api.openai.com/v1/audio/transcriptions",
+            headers={"Authorization": f"Bearer {env.openai_api_key}"},
+            files={"file": (filename, data, mime or "application/octet-stream")},
+            data={"model": "whisper-1"},
+            timeout=60,
+        )
+    except httpx.HTTPError as err:
+        logger.error("openai transcription failed: %s", err)
+        raise HTTPException(status_code=502, detail="Could not reach the model") from None
+
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    if response.status_code >= 400:
+        logger.warning("openai transcription status %s", response.status_code)
+        raise HTTPException(status_code=502, detail=_provider_message(response.status_code))
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    return text.strip()
 
 
 def _provider_message(status: int) -> str:

@@ -8,7 +8,9 @@ logger = logging.getLogger("uvicorn.error")
 
 from app.ai import router as ai_router
 from app.env import env
+from app.media import router as media_router
 from app.messages import router as messages_router
+from app.team_api import router as team_router
 from app.whatsapp import router as whatsapp_router
 
 
@@ -21,6 +23,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Mini CRM API", lifespan=lifespan)
 app.include_router(whatsapp_router, prefix="/webhooks/whatsapp")
 app.include_router(messages_router)
+app.include_router(media_router)
+app.include_router(team_router)
 app.include_router(ai_router)
 
 

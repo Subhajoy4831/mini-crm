@@ -93,22 +93,38 @@ def _handle_payload(payload: object) -> None:
 
 def _ingest(phone_number_id: str, message: dict, profile_name: str | None) -> None:
     message_id = message.get("id")
+    params = {
+        "p_phone_number_id": phone_number_id,
+        "p_from": message.get("from"),
+        "p_profile_name": profile_name or "",
+        "p_wa_message_id": message_id,
+        "p_body": _message_text(message),
+        "p_sent_at": _sent_at(message.get("timestamp")),
+    }
+    media = _media(message)
+    if media["id"]:
+        params["p_media_id"] = media["id"]
+        params["p_media_kind"] = media["kind"]
+        params["p_media_mime"] = media["mime"] or ""
+        params["p_media_filename"] = media["filename"] or ""
+
     try:
-        result = supabase_admin.rpc(
-            "ingest_whatsapp_message",
-            {
-                "p_phone_number_id": phone_number_id,
-                "p_from": message.get("from"),
-                "p_profile_name": profile_name or "",
-                "p_wa_message_id": message_id,
-                "p_body": _message_text(message),
-                "p_sent_at": _sent_at(message.get("timestamp")),
-            },
-        ).execute()
+        result = supabase_admin.rpc("ingest_whatsapp_message", params).execute()
     except Exception as err:
-        detail = getattr(err, "message", None) or str(err)
-        logger.error("[whatsapp] ingest failed %s %s", message_id, detail)
-        return
+        if "p_media_id" in params and _missing_media_args(err):
+            logger.warning("[whatsapp] media columns are not migrated yet; storing the text label only")
+            for key in ("p_media_id", "p_media_kind", "p_media_mime", "p_media_filename"):
+                params.pop(key, None)
+            try:
+                result = supabase_admin.rpc("ingest_whatsapp_message", params).execute()
+            except Exception as retry_err:
+                detail = getattr(retry_err, "message", None) or str(retry_err)
+                logger.error("[whatsapp] ingest failed %s %s", message_id, detail)
+                return
+        else:
+            detail = getattr(err, "message", None) or str(err)
+            logger.error("[whatsapp] ingest failed %s %s", message_id, detail)
+            return
 
     if result.data is None:
         logger.warning(
@@ -121,8 +137,37 @@ def _ingest(phone_number_id: str, message: dict, profile_name: str | None) -> No
     logger.info("[whatsapp] stored %s from +%s", message.get("type"), message.get("from"))
 
 
+_MEDIA_KINDS = ("image", "video", "audio", "document", "sticker")
+
+
+def _media(message: dict) -> dict:
+    """WhatsApp media id, kept separate from the text label so the inbox can open the file."""
+    kind = message.get("type")
+    if kind not in _MEDIA_KINDS:
+        return {"id": None, "kind": None, "mime": None, "filename": None}
+    block = message.get(kind)
+    if not isinstance(block, dict):
+        return {"id": None, "kind": None, "mime": None, "filename": None}
+    media_id = block.get("id")
+    if not isinstance(media_id, str) or not media_id:
+        return {"id": None, "kind": None, "mime": None, "filename": None}
+    mime = block.get("mime_type")
+    filename = block.get("filename")
+    return {
+        "id": media_id,
+        "kind": kind,
+        "mime": mime if isinstance(mime, str) else None,
+        "filename": filename if isinstance(filename, str) else None,
+    }
+
+
+def _missing_media_args(err: Exception) -> bool:
+    detail = (getattr(err, "message", None) or str(err)).lower()
+    return "p_media_id" in detail or "pgrst202" in detail or "could not find the function" in detail
+
+
 def _message_text(message: dict) -> str:
-    """Plain text for the inbox. Media is a label until media download is built."""
+    """Short label for the inbox list. Captions stay in the text. The file itself is opened separately."""
     kind = message.get("type")
     if kind == "text":
         body = _dig(message, "text", "body")

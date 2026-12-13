@@ -2,17 +2,20 @@ import { requireTeam } from "@/lib/team";
 import { AppShell } from "@/components/app-shell";
 import { Avatar, cardClass } from "@/components/ui";
 import { removeMember, revokeInvite } from "./actions";
+import { ConnectWhatsapp } from "./connect-whatsapp";
 import { InviteForm } from "./invite-form";
 
 export const instant = false;
 
 type Member = { user_id: string; email: string; role: "owner" | "member" };
+type Account = { display_phone: string | null; phone_number_id: string };
+type Setup = { configured: boolean; appId: string; configId: string; note?: string };
 
 export default async function TeamPage() {
   const { supabase, user, team, role } = await requireTeam();
   const isOwner = role === "owner";
 
-  const [{ data: members }, { data: invites }] = await Promise.all([
+  const [{ data: members }, { data: invites }, { data: account }] = await Promise.all([
     supabase.rpc("team_members_with_email", { t: team.id }),
     supabase
       .from("invites")
@@ -20,7 +23,22 @@ export default async function TeamPage() {
       .eq("team_id", team.id)
       .is("accepted_at", null)
       .order("created_at"),
+    supabase
+      .from("whatsapp_accounts")
+      .select("display_phone, phone_number_id")
+      .eq("team_id", team.id)
+      .maybeSingle(),
   ]);
+
+  let setup: Setup = { configured: false, appId: "", configId: "" };
+  if (isOwner) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    setup = session
+      ? await loadWhatsappSetup(session.access_token)
+      : { configured: false, appId: "", configId: "", note: "Sign in again to connect a number." };
+  }
 
   const memberList = (members ?? []) as Member[];
 
@@ -29,11 +47,27 @@ export default async function TeamPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Team</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Manage members and pending invites for <span className="font-medium text-zinc-700 dark:text-zinc-300">{team.name}</span>.
+          Members, invites, and the WhatsApp number for{" "}
+          <span className="font-medium text-zinc-700 dark:text-zinc-300">{team.name}</span>.
         </p>
       </div>
 
       <div className="grid max-w-3xl gap-6">
+        <section className={`${cardClass} p-5`}>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">WhatsApp number</h2>
+          <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">{numberLabel(account)}</p>
+          <p className="mt-1 mb-3 text-xs leading-5 text-zinc-500">
+            Customers message this number. The whole team sees those chats. Replies are still text.
+          </p>
+          {isOwner && (
+            <ConnectWhatsapp
+              appId={setup.appId}
+              configId={setup.configId}
+              configured={setup.configured}
+              note={setup.note}
+            />
+          )}
+        </section>
         <section className={`${cardClass} overflow-hidden`}>
           <header className="flex items-center justify-between border-b border-zinc-100 px-5 py-3.5 dark:border-zinc-800/80">
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Members</h2>
@@ -92,7 +126,7 @@ export default async function TeamPage() {
                 <li key={i.id} className="flex items-center justify-between gap-3 px-5 py-3.5 text-sm">
                   <div className="min-w-0">
                     <p className="truncate font-medium text-zinc-900 dark:text-zinc-100">{i.email}</p>
-                    <p className="text-xs text-zinc-500">Waiting to sign up or log in</p>
+                    <p className="text-xs text-zinc-500">Waiting for them to sign in</p>
                   </div>
                   {isOwner && (
                     <form action={revokeInvite}>
@@ -115,8 +149,8 @@ export default async function TeamPage() {
             <h2 className="mb-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Invite a teammate
             </h2>
-            <p className="mb-3 text-xs text-zinc-500">
-              Invite emails aren&apos;t sent automatically yet — let your teammate know which email to sign up with.
+            <p className="mb-3 text-xs leading-5 text-zinc-500">
+              We email them a sign-in link for this address. After they sign in, they join the team from the setup screen.
             </p>
             <InviteForm />
           </section>
@@ -124,4 +158,44 @@ export default async function TeamPage() {
       </div>
     </AppShell>
   );
+}
+
+function numberLabel(account: Account | null) {
+  if (!account) return "No WhatsApp number is connected yet.";
+  if (account.display_phone) return `Connected: ${account.display_phone}`;
+  return `Connected. Phone number ID ${account.phone_number_id}.`;
+}
+
+async function loadWhatsappSetup(accessToken: string): Promise<Setup> {
+  const apiUrl = process.env.API_URL;
+  if (!apiUrl) {
+    return {
+      configured: false,
+      appId: "",
+      configId: "",
+      note: "API_URL is not set, so connecting a number from here is unavailable.",
+    };
+  }
+  try {
+    const response = await fetch(`${apiUrl.replace(/\/$/, "")}/whatsapp/setup`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return { configured: false, appId: "", configId: "", note: "The API could not load WhatsApp setup." };
+    }
+    const data = (await response.json()) as Setup;
+    return {
+      configured: Boolean(data.configured && data.appId && data.configId),
+      appId: data.appId ?? "",
+      configId: data.configId ?? "",
+    };
+  } catch {
+    return {
+      configured: false,
+      appId: "",
+      configId: "",
+      note: "The API is not running, so connecting a number from here is unavailable.",
+    };
+  }
 }

@@ -1,10 +1,29 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { SparklesIcon } from "@/components/icons";
-import { acceptFollowUp, suggestFollowUp, summarizeContact, type FollowUpSuggestion } from "./ai-actions";
+import { stageLabel } from "@/lib/contacts";
+import {
+  acceptFollowUp,
+  acceptStage,
+  acceptTag,
+  saveSummaryNote,
+  suggestFollowUp,
+  suggestQuickReply,
+  suggestStage,
+  summarizeContact,
+  type FollowUpSuggestion,
+  type QuickReplyMatch,
+  type StageSuggestion,
+} from "./ai-actions";
+import type { QuickReply } from "./composer";
+import { useInsertReply } from "./insert-reply";
 
-export function AssistPanel({ contactId }: { contactId: string }) {
+const chipClass =
+  "rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200";
+
+export function AssistPanel({ contactId, templates }: { contactId: string; templates: QuickReply[] }) {
   const [summary, setSummary] = useState<string | null>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
@@ -14,6 +33,22 @@ export function AssistPanel({ contactId }: { contactId: string }) {
   const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteStatus, setNoteStatus] = useState<string | null>(null);
+
+  const [stageSuggestion, setStageSuggestion] = useState<StageSuggestion | null>(null);
+  const [stageNote, setStageNote] = useState<string | null>(null);
+  const [stageError, setStageError] = useState<string | null>(null);
+  const [staging, setStaging] = useState(false);
+  const [applying, setApplying] = useState(false);
+
+  const [quickMatch, setQuickMatch] = useState<QuickReplyMatch | null>(null);
+  const [quickNote, setQuickNote] = useState<string | null>(null);
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const [matching, setMatching] = useState(false);
+
+  const router = useRouter();
+  const insertReply = useInsertReply();
 
   async function onSummarize() {
     setSummarizing(true);
@@ -58,6 +93,100 @@ export function AssistPanel({ contactId }: { contactId: string }) {
     }
     setSuggestion(null);
     setFollowUpNote("Follow-up saved. It shows on this contact and on home when it is due.");
+    router.refresh();
+  }
+
+  async function onSaveNote() {
+    if (!summary) return;
+    setSavingNote(true);
+    setNoteStatus(null);
+    setSummaryError(null);
+    const result = await saveSummaryNote(contactId, summary);
+    setSavingNote(false);
+    if (result.error) {
+      setSummaryError(result.error);
+      return;
+    }
+    setNoteStatus("Saved as a note on this thread.");
+    router.refresh();
+  }
+
+  async function onStage() {
+    setStaging(true);
+    setStageError(null);
+    setStageNote(null);
+    setStageSuggestion(null);
+    const result = await suggestStage(contactId);
+    setStaging(false);
+    if (result.error) {
+      setStageError(result.error);
+      return;
+    }
+    if (!result.suggestion || (!result.suggestion.stage && !result.suggestion.tag)) {
+      setStageNote("Nothing here suggests a different stage or a new tag.");
+      return;
+    }
+    setStageSuggestion(result.suggestion);
+  }
+
+  async function onApplyStage() {
+    if (!stageSuggestion?.stage) return;
+    setApplying(true);
+    setStageError(null);
+    const result = await acceptStage(contactId, stageSuggestion.stage);
+    setApplying(false);
+    if (result.error) {
+      setStageError(result.error);
+      return;
+    }
+    setStageSuggestion((current) => (current ? { ...current, stage: null } : current));
+    setStageNote(`Stage set to ${stageLabel(stageSuggestion.stage)}.`);
+    router.refresh();
+  }
+
+  async function onApplyTag() {
+    if (!stageSuggestion?.tag) return;
+    setApplying(true);
+    setStageError(null);
+    const result = await acceptTag(contactId, stageSuggestion.tag);
+    setApplying(false);
+    if (result.error) {
+      setStageError(result.error);
+      return;
+    }
+    setStageSuggestion((current) => (current ? { ...current, tag: null } : current));
+    setStageNote(`Tag “${stageSuggestion.tag}” added.`);
+    router.refresh();
+  }
+
+  async function onMatch() {
+    setMatching(true);
+    setQuickError(null);
+    setQuickNote(null);
+    setQuickMatch(null);
+    const result = await suggestQuickReply(contactId);
+    setMatching(false);
+    if (result.error) {
+      setQuickError(result.error);
+      return;
+    }
+    if (!result.template) {
+      setQuickNote("None of the saved replies fit this message.");
+      return;
+    }
+    setQuickMatch(result.template);
+  }
+
+  function onUseQuickReply() {
+    if (!quickMatch) return;
+    const template = templates.find((item) => item.id === quickMatch.id);
+    if (!template) {
+      setQuickError("That quick reply is no longer saved.");
+      return;
+    }
+    insertReply(template.body);
+    setQuickMatch(null);
+    setQuickNote(`“${template.title}” is in the composer. Edit it, then send.`);
   }
 
   return (
@@ -71,25 +200,34 @@ export function AssistPanel({ contactId }: { contactId: string }) {
           type="button"
           onClick={onSummarize}
           disabled={summarizing}
-          className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200"
+          className={chipClass}
         >
           {summarizing ? "Summarizing…" : "Summarize"}
         </button>
-        <button
-          type="button"
-          onClick={onSuggest}
-          disabled={suggesting}
-          className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200"
-        >
+        <button type="button" onClick={onSuggest} disabled={suggesting} className={chipClass}>
           {suggesting ? "Looking…" : "Suggest follow-up"}
         </button>
+        <button type="button" onClick={onStage} disabled={staging} className={chipClass}>
+          {staging ? "Looking…" : "Suggest stage"}
+        </button>
+        {templates.length > 0 && (
+          <button type="button" onClick={onMatch} disabled={matching} className={chipClass}>
+            {matching ? "Looking…" : "Match a quick reply"}
+          </button>
+        )}
       </div>
 
       {summaryError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{summaryError}</p>}
       {summary && (
-        <p className="rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-sm leading-relaxed text-zinc-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-zinc-100">
-          {summary}
-        </p>
+        <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900 dark:bg-emerald-950/40">
+          <p className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-100">{summary}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onSaveNote} disabled={savingNote} className={chipClass}>
+              {savingNote ? "Saving…" : "Save as note"}
+            </button>
+            {noteStatus && <p className="text-xs text-zinc-500">{noteStatus}</p>}
+          </div>
+        </div>
       )}
 
       {followUpError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{followUpError}</p>}
@@ -115,6 +253,70 @@ export function AssistPanel({ contactId }: { contactId: string }) {
               className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
             >
               {saving ? "Saving…" : "Save reminder"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stageError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{stageError}</p>}
+      {stageNote && <p className="text-xs text-zinc-500">{stageNote}</p>}
+      {stageSuggestion && (stageSuggestion.stage || stageSuggestion.tag) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900">
+          <p className="text-sm text-zinc-800 dark:text-zinc-100">
+            {stageSuggestion.stage && <span className="font-medium">Stage: {stageLabel(stageSuggestion.stage)}</span>}
+            {stageSuggestion.stage && stageSuggestion.tag && <span className="text-zinc-500"> · </span>}
+            {stageSuggestion.tag && <span className="font-medium">Tag: {stageSuggestion.tag}</span>}
+            {stageSuggestion.reason && <span className="text-zinc-500"> · {stageSuggestion.reason}</span>}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setStageSuggestion(null)}
+              className="text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+            >
+              Dismiss
+            </button>
+            {stageSuggestion.tag && (
+              <button type="button" onClick={onApplyTag} disabled={applying} className={chipClass}>
+                Add tag
+              </button>
+            )}
+            {stageSuggestion.stage && (
+              <button
+                type="button"
+                onClick={onApplyStage}
+                disabled={applying}
+                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50"
+              >
+                {applying ? "Saving…" : "Apply stage"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {quickError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{quickError}</p>}
+      {quickNote && <p className="text-xs text-zinc-500">{quickNote}</p>}
+      {quickMatch && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900">
+          <p className="text-sm text-zinc-800 dark:text-zinc-100">
+            <span className="font-medium">{quickMatch.title}</span>
+            {quickMatch.reason && <span className="text-zinc-500"> · {quickMatch.reason}</span>}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setQuickMatch(null)}
+              className="text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              onClick={onUseQuickReply}
+              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white"
+            >
+              Insert
             </button>
           </div>
         </div>

@@ -3,6 +3,17 @@
 :root {
   --background: #f5f7f6;
   --foreground: #141918;
+  --g900: #06301f;
+  --g800: #0a4430;
+  --g600: #0f7a50;
+  --g500: #12a05f;
+  --g100: #e3f5eb;
+  --g50: #f1faf5;
+  --ink: #0f1a15;
+  --ink2: #4a5852;
+  --ink3: #7b8882;
+  --line: #dfe6e2;
+  --bg: #f6f8f7;
 }
 
 @theme inline {
@@ -10,6 +21,17 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --color-g900: var(--g900);
+  --color-g800: var(--g800);
+  --color-g600: var(--g600);
+  --color-g500: var(--g500);
+  --color-g100: var(--g100);
+  --color-g50: var(--g50);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-line: var(--line);
+  --color-page: var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -29,4 +51,52 @@ button:not(:disabled),
 a[href],
 select {
   cursor: pointer;
+}
+
+.login-root {
+  color-scheme: light;
+}
+
+.login-input:-webkit-autofill,
+.login-input:-webkit-autofill:hover,
+.login-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+  box-shadow: 0 0 0 1000px #fff inset;
+  transition: background-color 9999s ease-out;
+}
+
+.welcome-root {
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.welcome-faq summary {
+  list-style: none;
+}
+
+.welcome-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .welcome-reveal {
+      animation: welcome-rise 0.6s ease both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 18%;
+    }
+  }
+}
+
+@keyframes welcome-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }

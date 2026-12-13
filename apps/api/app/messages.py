@@ -8,14 +8,12 @@ from pydantic import BaseModel, field_validator
 
 from app.access import contact as load_contact
 from app.access import require_member, user_id
-from app.env import env
+from app.graph import GRAPH, graph_error_message, team_access_token
 from app.supabase import supabase_admin
 
 logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter()
-
-GRAPH_VERSION = "v21.0"
 
 
 class SendMessage(BaseModel):
@@ -40,7 +38,7 @@ def send_message(payload: SendMessage, authorization: str | None = Header(defaul
     contact = load_contact(payload.contact_id)
     require_member(contact["team_id"], caller)
     phone_number_id = _phone_number_id(contact["team_id"])
-    wa_message_id = _send_whatsapp(phone_number_id, contact["phone"], payload.body)
+    wa_message_id = _send_whatsapp(contact["team_id"], phone_number_id, contact["phone"], payload.body)
 
     sent_at = datetime.now(timezone.utc).isoformat()
     inserted = (
@@ -91,13 +89,12 @@ def _phone_number_id(team_id: str) -> str:
     return result.data[0]["phone_number_id"]
 
 
-def _send_whatsapp(phone_number_id: str, to: str, body: str) -> str:
-    if not env.whatsapp_access_token:
-        raise HTTPException(status_code=400, detail="WHATSAPP_ACCESS_TOKEN is not set")
+def _send_whatsapp(team_id: str, phone_number_id: str, to: str, body: str) -> str:
+    token = team_access_token(team_id)
     try:
         response = httpx.post(
-            f"https://graph.facebook.com/{GRAPH_VERSION}/{phone_number_id}/messages",
-            headers={"Authorization": f"Bearer {env.whatsapp_access_token}"},
+            f"{GRAPH}/{phone_number_id}/messages",
+            headers={"Authorization": f"Bearer {token}"},
             json={
                 "messaging_product": "whatsapp",
                 "to": to,
@@ -115,12 +112,7 @@ def _send_whatsapp(phone_number_id: str, to: str, body: str) -> str:
     except ValueError:
         data = {}
     if response.status_code >= 400:
-        message = "WhatsApp rejected the message"
-        if isinstance(data, dict):
-            error = data.get("error")
-            if isinstance(error, dict) and isinstance(error.get("message"), str):
-                message = error["message"]
-        raise HTTPException(status_code=502, detail=message)
+        raise HTTPException(status_code=502, detail=graph_error_message(data, "WhatsApp rejected the message"))
 
     messages = data.get("messages") if isinstance(data, dict) else None
     if not messages or not isinstance(messages[0], dict) or not messages[0].get("id"):

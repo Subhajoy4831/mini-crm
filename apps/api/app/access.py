@@ -27,7 +27,7 @@ def user_id(authorization: str | None) -> str:
 def contact(contact_id: UUID) -> dict:
     result = (
         supabase_admin.table("contacts")
-        .select("id, team_id, phone, name, stage")
+        .select("id, team_id, phone, name, stage, tags")
         .eq("id", str(contact_id))
         .limit(1)
         .execute()
