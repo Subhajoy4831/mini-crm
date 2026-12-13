@@ -1,13 +1,19 @@
 import Link from "next/link";
 import { requireTeam } from "@/lib/team";
+import { AppShell } from "@/components/app-shell";
+import { ContactsIcon, InboxIcon, SearchIcon } from "@/components/icons";
+import {
+  Avatar,
+  cardClass,
+  inputClass,
+  secondaryButtonClass,
+  stagePillClass,
+} from "@/components/ui";
 import { STAGES, isStage, stageLabel, type Member } from "@/lib/contacts";
 import { setStage } from "./actions";
 import { AutoSubmitSelect, NewContactForm } from "./components";
 
 export const instant = false;
-
-const input =
-  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
 
 export default async function ContactsPage(props: PageProps<"/contacts">) {
   const sp = await props.searchParams;
@@ -17,7 +23,7 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
   const assignee = one(sp.assignee);
   const tag = one(sp.tag);
 
-  const { supabase, team } = await requireTeam();
+  const { supabase, user, team, role } = await requireTeam();
 
   let query = supabase
     .from("contacts")
@@ -49,19 +55,43 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
   const filtered = Boolean(q || stage || assignee || tag);
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-6 p-6">
-      <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Contacts</h1>
-        <Link href="/" className="text-sm underline">
-          Home
-        </Link>
-      </header>
+    <AppShell teamName={team.name} email={user.email ?? ""} role={role}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Contacts
+            </h1>
+            <span className="rounded-full bg-zinc-200/70 px-2.5 py-0.5 text-xs font-medium tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              {contacts?.length ?? 0}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-zinc-500">
+            Track leads across stages, assign owners, and jump straight into WhatsApp threads.
+          </p>
+        </div>
+      </div>
 
-      <NewContactForm />
+      {/* Add contact card */}
+      <section className={`${cardClass} p-4`}>
+        <h2 className="mb-2.5 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+          Add a new contact
+        </h2>
+        <NewContactForm />
+      </section>
 
-      <form className="flex flex-wrap gap-2">
-        <input name="q" defaultValue={q} placeholder="Search name or phone" className={`${input} flex-1 min-w-48`} />
-        <select name="stage" defaultValue={stage} className={input}>
+      {/* Filters toolbar */}
+      <form className={`${cardClass} flex flex-wrap items-center gap-2.5 p-3.5`}>
+        <div className="relative min-w-48 flex-1">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <input
+            name="q"
+            defaultValue={q}
+            placeholder="Search name or phone…"
+            className={`${inputClass} w-full pl-9`}
+          />
+        </div>
+        <select name="stage" defaultValue={stage} className={inputClass}>
           <option value="">All stages</option>
           {STAGES.map((s) => (
             <option key={s.value} value={s.value}>
@@ -69,7 +99,7 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
             </option>
           ))}
         </select>
-        <select name="assignee" defaultValue={assignee} className={input}>
+        <select name="assignee" defaultValue={assignee} className={inputClass}>
           <option value="">Anyone</option>
           <option value="none">Unassigned</option>
           {members.map((m) => (
@@ -78,81 +108,131 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
             </option>
           ))}
         </select>
-        <input name="tag" defaultValue={tag} placeholder="Tag" className={`${input} w-28`} />
-        <button className="rounded border border-zinc-300 px-4 py-2 dark:border-zinc-700">Filter</button>
+        <input name="tag" defaultValue={tag} placeholder="Tag" className={`${inputClass} w-32`} />
+        <button className={secondaryButtonClass}>Filter</button>
         {filtered && (
-          <Link href="/contacts" className="self-center text-sm underline">
+          <Link
+            href="/contacts"
+            className="px-2 text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+          >
             Clear
           </Link>
         )}
       </form>
 
-      {error && <p className="text-sm text-red-600">{error.message}</p>}
+      {error && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          {error.message}
+        </p>
+      )}
 
       {contacts?.length ? (
-        <div className="overflow-x-auto rounded border border-zinc-200 dark:border-zinc-800">
+        <div className={`${cardClass} overflow-x-auto`}>
           <table className="w-full text-sm">
-            <thead className="bg-zinc-50 text-left text-zinc-500 dark:bg-zinc-900">
+            <thead className="border-b border-zinc-200/80 bg-zinc-50/80 text-left text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:border-zinc-800 dark:bg-zinc-900/50">
               <tr>
-                <th className="px-3 py-2 font-medium">Name</th>
-                <th className="px-3 py-2 font-medium">Phone</th>
-                <th className="px-3 py-2 font-medium">Stage</th>
-                <th className="px-3 py-2 font-medium">Assignee</th>
-                <th className="px-3 py-2 font-medium">Tags</th>
+                <th className="px-4 py-3">Contact</th>
+                <th className="px-4 py-3">Phone</th>
+                <th className="px-4 py-3">Stage</th>
+                <th className="px-4 py-3">Assignee</th>
+                <th className="px-4 py-3">Tags</th>
+                <th className="px-4 py-3 text-right">Chat</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {contacts.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-3 py-2">
-                    <Link href={`/contacts/${c.id}`} className="font-medium hover:underline">
-                      {c.name || "Unnamed"}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-2 tabular-nums">+{c.phone}</td>
-                  <td className="px-3 py-2">
-                    <form action={setStage}>
-                      <input type="hidden" name="id" value={c.id} />
-                      <AutoSubmitSelect
-                        name="stage"
-                        defaultValue={c.stage}
-                        aria-label={`Stage: ${stageLabel(c.stage)}`}
-                        className="rounded border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
-                      >
-                        {STAGES.map((s) => (
-                          <option key={s.value} value={s.value}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </AutoSubmitSelect>
-                    </form>
-                  </td>
-                  <td className="px-3 py-2 text-zinc-600 dark:text-zinc-400">
-                    {emailOf(c.assignee_id) ?? "—"}
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-1">
-                      {(c.tags as string[]).map((t) => (
-                        <Link
-                          key={t}
-                          href={`/contacts?tag=${encodeURIComponent(t)}`}
-                          className="rounded bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-800"
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              {contacts.map((c) => {
+                const displayName = c.name || "Unnamed";
+                const assigneeEmail = emailOf(c.assignee_id);
+                return (
+                  <tr
+                    key={c.id}
+                    className="transition hover:bg-zinc-50/80 dark:hover:bg-zinc-900/40"
+                  >
+                    <td className="px-4 py-3">
+                      <Link href={`/contacts/${c.id}`} className="group flex items-center gap-3">
+                        <Avatar label={c.name || `+${c.phone}`} size="sm" />
+                        <span className="font-medium text-zinc-900 group-hover:text-emerald-700 dark:text-zinc-100 dark:group-hover:text-emerald-400">
+                          {displayName}
+                        </span>
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3 tabular-nums text-zinc-600 dark:text-zinc-400">
+                      +{c.phone}
+                    </td>
+                    <td className="px-4 py-3">
+                      <form action={setStage}>
+                        <input type="hidden" name="id" value={c.id} />
+                        <AutoSubmitSelect
+                          name="stage"
+                          defaultValue={c.stage}
+                          aria-label={`Stage: ${stageLabel(c.stage)}`}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-emerald-500/20 ${stagePillClass(c.stage)}`}
                         >
-                          {t}
-                        </Link>
-                      ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                          {STAGES.map((s) => (
+                            <option
+                              key={s.value}
+                              value={s.value}
+                              className="bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
+                            >
+                              {s.label}
+                            </option>
+                          ))}
+                        </AutoSubmitSelect>
+                      </form>
+                    </td>
+                    <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
+                      {assigneeEmail ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          {assigneeEmail}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-zinc-400">Unassigned</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {(c.tags as string[]).map((t) => (
+                          <Link
+                            key={t}
+                            href={`/contacts?tag=${encodeURIComponent(t)}`}
+                            className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs font-medium text-zinc-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:border-emerald-800 dark:hover:text-emerald-300"
+                          >
+                            #{t}
+                          </Link>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Link
+                        href={`/inbox/${c.id}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300"
+                      >
+                        <InboxIcon className="h-3.5 w-3.5" />
+                        Chat
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       ) : (
-        <p className="text-sm text-zinc-500">
-          {filtered ? "No contacts match these filters." : "No contacts yet. Add your first one above."}
-        </p>
+        <div className={`${cardClass} flex flex-col items-center justify-center gap-2 py-12 text-center`}>
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
+            <ContactsIcon className="h-5 w-5" />
+          </div>
+          <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            {filtered ? "No contacts match these filters" : "No contacts yet"}
+          </p>
+          <p className="text-xs text-zinc-500">
+            {filtered
+              ? "Try clearing one of the filters above."
+              : "Add your first contact above, or receive a WhatsApp message to create one automatically."}
+          </p>
+        </div>
       )}
-    </main>
+    </AppShell>
   );
 }

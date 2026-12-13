@@ -1,9 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireTeam } from "@/lib/team";
 import { isStage, normalizePhone, normalizeTag } from "@/lib/contacts";
+import { refreshContact } from "@/lib/refresh";
 
 export type FormState = { error?: string } | undefined;
 
@@ -42,7 +42,7 @@ export async function updateDetails(_prev: FormState, fd: FormData): Promise<For
     if (error.code === "23505") return { error: "Another contact already has this number." };
     return { error: error.message };
   }
-  revalidatePath(`/contacts/${id}`);
+  refreshContact(id);
   return undefined;
 }
 
@@ -52,8 +52,7 @@ export async function setStage(fd: FormData) {
   if (!isStage(stage)) return;
   const id = str(fd, "id");
   await supabase.from("contacts").update({ stage }).eq("id", id);
-  revalidatePath("/contacts");
-  revalidatePath(`/contacts/${id}`);
+  refreshContact(id);
 }
 
 export async function setAssignee(fd: FormData) {
@@ -70,8 +69,7 @@ export async function setAssignee(fd: FormData) {
     if (!data?.length) return;
   }
   await supabase.from("contacts").update({ assignee_id: assignee }).eq("id", id);
-  revalidatePath("/contacts");
-  revalidatePath(`/contacts/${id}`);
+  refreshContact(id);
 }
 
 async function updateTags(id: string, change: (tags: string[]) => string[]) {
@@ -79,8 +77,7 @@ async function updateTags(id: string, change: (tags: string[]) => string[]) {
   const { data } = await supabase.from("contacts").select("tags").eq("id", id).single();
   if (!data) return;
   await supabase.from("contacts").update({ tags: change(data.tags) }).eq("id", id);
-  revalidatePath("/contacts");
-  revalidatePath(`/contacts/${id}`);
+  refreshContact(id);
 }
 
 export async function addTag(fd: FormData) {
@@ -102,18 +99,19 @@ export async function addNote(fd: FormData) {
   await supabase
     .from("notes")
     .insert({ team_id: team.id, contact_id: id, author_id: user.id, body });
-  revalidatePath(`/contacts/${id}`);
+  refreshContact(id);
 }
 
 export async function deleteNote(fd: FormData) {
   const { supabase, user } = await requireTeam();
   await supabase.from("notes").delete().eq("id", str(fd, "note_id")).eq("author_id", user.id);
-  revalidatePath(`/contacts/${str(fd, "id")}`);
+  refreshContact(str(fd, "id"));
 }
 
 export async function deleteContact(fd: FormData) {
   const { supabase } = await requireTeam();
-  await supabase.from("contacts").delete().eq("id", str(fd, "id"));
-  revalidatePath("/contacts");
+  const id = str(fd, "id");
+  await supabase.from("contacts").delete().eq("id", id);
+  refreshContact(id);
   redirect("/contacts");
 }

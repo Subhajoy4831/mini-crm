@@ -1,7 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireTeam } from "@/lib/team";
+import { AppShell } from "@/components/app-shell";
+import { ArrowLeftIcon, CheckIcon, InboxIcon, NoteIcon } from "@/components/icons";
+import {
+  Avatar,
+  cardClass,
+  inputClass,
+  primaryButtonClass,
+  StageBadge,
+} from "@/components/ui";
 import { STAGES, type Member } from "@/lib/contacts";
+import { completeReminder } from "@/app/reminders/actions";
+import { ReminderForm } from "@/app/reminders/form";
 import {
   addNote,
   addTag,
@@ -15,14 +26,11 @@ import { AutoSubmitSelect, DetailsForm } from "../components";
 
 export const instant = false;
 
-const input =
-  "rounded border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900";
-
 export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
   const { id } = await props.params;
-  const { supabase, user, team } = await requireTeam();
+  const { supabase, user, team, role } = await requireTeam();
 
-  const [{ data: contact }, { data: notes }, { data: membersData }] = await Promise.all([
+  const [{ data: contact }, { data: notes }, { data: reminders }, { data: membersData }] = await Promise.all([
     supabase
       .from("contacts")
       .select("id, name, phone, stage, assignee_id, tags, created_at")
@@ -34,119 +42,253 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
       .select("id, body, author_id, created_at")
       .eq("contact_id", id)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("reminders")
+      .select("id, due_at, note")
+      .eq("contact_id", id)
+      .is("done_at", null)
+      .order("due_at"),
     supabase.rpc("team_members_with_email", { t: team.id }),
   ]);
 
   if (!contact) notFound();
   const members = (membersData ?? []) as Member[];
   const emailOf = (uid: string | null) => members.find((m) => m.user_id === uid)?.email ?? "Former member";
+  const displayName = contact.name || `+${contact.phone}`;
+  const now = new Date().getTime();
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-8 p-6">
-      <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">{contact.name || `+${contact.phone}`}</h1>
-        <Link href="/contacts" className="text-sm underline">
-          All contacts
+    <AppShell teamName={team.name} email={user.email ?? ""} role={role}>
+      <div className="flex flex-col gap-3">
+        <Link
+          href="/contacts"
+          className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-zinc-500 transition hover:text-zinc-900 dark:hover:text-zinc-200"
+        >
+          <ArrowLeftIcon className="h-3.5 w-3.5" />
+          Back to contacts
         </Link>
-      </header>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="font-medium">Details</h2>
-        <DetailsForm id={contact.id} name={contact.name ?? ""} phone={contact.phone} />
-      </section>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <Avatar label={displayName} size="lg" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  {displayName}
+                </h1>
+                <StageBadge stage={contact.stage} />
+              </div>
+              <p className="mt-0.5 text-sm tabular-nums text-zinc-500">+{contact.phone}</p>
+            </div>
+          </div>
 
-      <section className="flex flex-wrap gap-6">
-        <form action={setStage} className="flex flex-col gap-1">
-          <label htmlFor="stage" className="text-sm font-medium">
-            Stage
-          </label>
-          <input type="hidden" name="id" value={contact.id} />
-          <AutoSubmitSelect id="stage" name="stage" defaultValue={contact.stage}>
-            {STAGES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-        </form>
+          <Link href={`/inbox/${contact.id}`} className={primaryButtonClass}>
+            <InboxIcon className="h-4 w-4" />
+            Open conversation
+          </Link>
+        </header>
+      </div>
 
-        <form action={setAssignee} className="flex flex-col gap-1">
-          <label htmlFor="assignee" className="text-sm font-medium">
-            Assignee
-          </label>
-          <input type="hidden" name="id" value={contact.id} />
-          <AutoSubmitSelect id="assignee" name="assignee_id" defaultValue={contact.assignee_id ?? ""}>
-            <option value="">Unassigned</option>
-            {members.map((m) => (
-              <option key={m.user_id} value={m.user_id}>
-                {m.email}
-                {m.user_id === user.id ? " (you)" : ""}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-        </form>
-      </section>
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
+        {/* Main left column */}
+        <div className="flex flex-col gap-6">
+          <section className={`${cardClass} p-5`}>
+            <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Contact details
+            </h2>
+            <DetailsForm id={contact.id} name={contact.name ?? ""} phone={contact.phone} />
+          </section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="font-medium">Tags</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {(contact.tags as string[]).map((t) => (
-            <form key={t} action={removeTag} className="flex items-center gap-1 rounded bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-800">
+          <section className={`${cardClass} flex flex-col gap-4 p-5`}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Follow-ups</h2>
+              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                {reminders?.length ?? 0} open
+              </span>
+            </div>
+
+            {reminders?.length ? (
+              <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200/80 dark:divide-zinc-800/80 dark:border-zinc-800">
+                {reminders.map((reminder) => {
+                  const overdue = new Date(reminder.due_at).getTime() < now;
+                  return (
+                    <li key={reminder.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                            {new Date(reminder.due_at).toLocaleString([], {
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                          {overdue && (
+                            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 ring-1 ring-red-200/80 dark:bg-red-950/60 dark:text-red-300 dark:ring-red-900">
+                              Overdue
+                            </span>
+                          )}
+                        </div>
+                        {reminder.note && <p className="mt-0.5 text-xs text-zinc-500">{reminder.note}</p>}
+                      </div>
+                      <form action={completeReminder} className="shrink-0">
+                        <input type="hidden" name="id" value={reminder.id} />
+                        <input type="hidden" name="contact_id" value={contact.id} />
+                        <button className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300">
+                          <CheckIcon className="h-3.5 w-3.5" />
+                          Done
+                        </button>
+                      </form>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-zinc-500">No open follow-ups scheduled.</p>
+            )}
+
+            <div className="border-t border-zinc-100 pt-4 dark:border-zinc-800/80">
+              <ReminderForm contactId={contact.id} members={members} currentUserId={user.id} />
+            </div>
+          </section>
+
+          <section className={`${cardClass} flex flex-col gap-4 p-5`}>
+            <div className="flex items-center gap-2">
+              <NoteIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Internal notes</h2>
+            </div>
+
+            <form action={addNote} className="flex flex-col gap-2.5">
               <input type="hidden" name="id" value={contact.id} />
-              <input type="hidden" name="tag" value={t} />
-              <span>{t}</span>
-              <button aria-label={`Remove tag ${t}`} className="text-zinc-500 hover:text-red-600">
-                ×
+              <textarea
+                name="body"
+                rows={3}
+                required
+                placeholder="Write a private note for your team…"
+                className={inputClass}
+              />
+              <button className={`${primaryButtonClass} self-start`}>Add note</button>
+            </form>
+
+            {notes?.length ? (
+              <ul className="flex flex-col gap-3">
+                {notes.map((n) => (
+                  <li
+                    key={n.id}
+                    className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/30"
+                  >
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-900 dark:text-zinc-100">
+                      {n.body}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between text-xs text-zinc-500">
+                      <span>
+                        {emailOf(n.author_id)} · {new Date(n.created_at).toLocaleString()}
+                      </span>
+                      {n.author_id === user.id && (
+                        <form action={deleteNote}>
+                          <input type="hidden" name="id" value={contact.id} />
+                          <input type="hidden" name="note_id" value={n.id} />
+                          <button className="font-medium text-red-600 hover:underline dark:text-red-400">
+                            Delete
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-zinc-500">No notes yet.</p>
+            )}
+          </section>
+        </div>
+
+        {/* Right sidebar column */}
+        <div className="flex flex-col gap-5">
+          <section className={`${cardClass} flex flex-col gap-4 p-5`}>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Pipeline & Owner</h2>
+
+            <form action={setStage} className="flex flex-col gap-1.5">
+              <label htmlFor="stage" className="text-xs font-medium text-zinc-500">
+                Lead stage
+              </label>
+              <input type="hidden" name="id" value={contact.id} />
+              <AutoSubmitSelect id="stage" name="stage" defaultValue={contact.stage} className={inputClass}>
+                {STAGES.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </form>
+
+            <form action={setAssignee} className="flex flex-col gap-1.5">
+              <label htmlFor="assignee" className="text-xs font-medium text-zinc-500">
+                Assigned to
+              </label>
+              <input type="hidden" name="id" value={contact.id} />
+              <AutoSubmitSelect
+                id="assignee"
+                name="assignee_id"
+                defaultValue={contact.assignee_id ?? ""}
+                className={inputClass}
+              >
+                <option value="">Unassigned</option>
+                {members.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.email}
+                    {m.user_id === user.id ? " (you)" : ""}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </form>
+          </section>
+
+          <section className={`${cardClass} flex flex-col gap-3 p-5`}>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Tags</h2>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(contact.tags as string[]).length ? (
+                (contact.tags as string[]).map((t) => (
+                  <form
+                    key={t}
+                    action={removeTag}
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 py-0.5 pr-1.5 pl-2.5 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  >
+                    <input type="hidden" name="id" value={contact.id} />
+                    <input type="hidden" name="tag" value={t} />
+                    <span>#{t}</span>
+                    <button
+                      aria-label={`Remove tag ${t}`}
+                      className="flex h-4 w-4 items-center justify-center rounded-full text-zinc-400 transition hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                    >
+                      ×
+                    </button>
+                  </form>
+                ))
+              ) : (
+                <p className="text-xs text-zinc-500">No tags added.</p>
+              )}
+            </div>
+            <form action={addTag} className="flex gap-2">
+              <input type="hidden" name="id" value={contact.id} />
+              <input name="tag" placeholder="Add tag and press Enter" className={`${inputClass} w-full`} />
+            </form>
+          </section>
+
+          <section className="rounded-xl border border-red-200/80 bg-red-50/40 p-5 dark:border-red-900/50 dark:bg-red-950/20">
+            <h2 className="text-sm font-semibold text-red-700 dark:text-red-400">Danger zone</h2>
+            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+              Permanently deletes this contact along with their notes, reminders, and messages.
+            </p>
+            <form action={deleteContact} className="mt-3">
+              <input type="hidden" name="id" value={contact.id} />
+              <button className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-600 hover:text-white dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-600 dark:hover:text-white">
+                Delete contact
               </button>
             </form>
-          ))}
-          <form action={addTag} className="flex gap-2">
-            <input type="hidden" name="id" value={contact.id} />
-            <input name="tag" placeholder="Add tag" className={`${input} w-32 py-1`} />
-          </form>
+          </section>
         </div>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="font-medium">Notes</h2>
-        <form action={addNote} className="flex flex-col gap-2">
-          <input type="hidden" name="id" value={contact.id} />
-          <textarea name="body" rows={3} required placeholder="Write a note" className={input} />
-          <button className="self-start rounded bg-black px-4 py-2 text-white dark:bg-white dark:text-black">
-            Add note
-          </button>
-        </form>
-        {notes?.length ? (
-          <ul className="flex flex-col gap-3">
-            {notes.map((n) => (
-              <li key={n.id} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
-                <p className="whitespace-pre-wrap">{n.body}</p>
-                <div className="mt-2 flex items-center justify-between text-xs text-zinc-500">
-                  <span>
-                    {emailOf(n.author_id)} · {new Date(n.created_at).toLocaleString()}
-                  </span>
-                  {n.author_id === user.id && (
-                    <form action={deleteNote}>
-                      <input type="hidden" name="id" value={contact.id} />
-                      <input type="hidden" name="note_id" value={n.id} />
-                      <button className="hover:text-red-600">Delete</button>
-                    </form>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-zinc-500">No notes yet.</p>
-        )}
-      </section>
-
-      <section className="border-t border-zinc-200 pt-6 dark:border-zinc-800">
-        <form action={deleteContact}>
-          <input type="hidden" name="id" value={contact.id} />
-          <button className="text-sm text-red-600 hover:underline">Delete contact</button>
-        </form>
-      </section>
-    </main>
+      </div>
+    </AppShell>
   );
 }

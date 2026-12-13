@@ -26,7 +26,7 @@ The database tables for every item above already exist (see [Database](#database
 ## Stack
 
 - Frontend: Next.js 16, TypeScript, Tailwind (PWA planned)
-- Backend: Node.js, Express, TypeScript (webhook + API service)
+- Backend: Python, FastAPI (webhook + API service)
 - Database/Auth/Realtime: Supabase (PostgreSQL)
 - Jobs: BullMQ + Redis (planned)
 - WhatsApp: Meta Cloud API (receiving works, sending planned)
@@ -37,7 +37,7 @@ The database tables for every item above already exist (see [Database](#database
 ```
 apps/
   web/        Next.js frontend
-  api/        Node.js backend and WhatsApp webhook service
+  api/        Python FastAPI backend and WhatsApp webhook service
 packages/
   shared/     Shared types and utilities
 supabase/
@@ -49,7 +49,8 @@ docs/         Product and technical notes
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 20+ (web app)
+- Python 3.11+ (API)
 - A Supabase project
 
 ### 1. Environment variables
@@ -61,7 +62,10 @@ The web app reads its own `apps/web/.env.local`:
 ```
 NEXT_PUBLIC_SUPABASE_URL=<same as SUPABASE_URL>
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<same as SUPABASE_ANON_KEY>
+API_URL=http://127.0.0.1:4000
 ```
+
+`API_URL` is how the web app reaches the FastAPI server when someone sends a WhatsApp reply. It is not exposed to the browser.
 
 Both env files are git-ignored.
 
@@ -102,11 +106,14 @@ API (only needed for WhatsApp):
 
 ```bash
 cd apps/api
-npm install
-npm run dev   # http://localhost:4000
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m uvicorn app.main:app --reload --port 4000
 ```
 
-The API refuses to start if `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_APP_SECRET` is missing from `.env`.
+On macOS or Linux, use `.venv/bin/python` instead of `.venv\Scripts\python`. The API listens on http://localhost:4000.
+
+The API refuses to start if `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_VERIFY_TOKEN` or `WHATSAPP_APP_SECRET` is missing from `.env`. Reply drafts, summaries, and follow-up suggestions also need `OPENAI_API_KEY`. The API still starts without it; those buttons then explain that the key is missing.
 
 ### 5. WhatsApp setup (optional)
 
@@ -200,7 +207,7 @@ Invite emails aren't sent yet, so tell teammates which email to sign up with. Ow
 Customer's WhatsApp → Meta Cloud API → POST /webhooks/whatsapp (apps/api) → ingest_whatsapp_message() → contacts + messages
 ```
 
-1. Meta sends each event to `POST /webhooks/whatsapp` in `apps/api/src/whatsapp.ts`.
+1. Meta sends each event to `POST /webhooks/whatsapp` in `apps/api/app/whatsapp.py`.
 2. The API checks the `X-Hub-Signature-256` header against `WHATSAPP_APP_SECRET` and rejects anything unsigned or forged. It replies `200` straight away, because Meta retries slow responses.
 3. For each message, it calls the `ingest_whatsapp_message` database function, which in one transaction:
    - finds the team from the payload's `phone_number_id` (`whatsapp_accounts` table),
