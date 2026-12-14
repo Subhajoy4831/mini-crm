@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { OutcomeDialog } from "@/components/outcome-dialog";
 import { SparklesIcon } from "@/components/icons";
 import { stageLabel } from "@/lib/contacts";
 import {
@@ -23,7 +24,15 @@ import { useInsertReply } from "./insert-reply";
 const chipClass =
   "rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200";
 
-export function AssistPanel({ contactId, templates }: { contactId: string; templates: QuickReply[] }) {
+export function AssistPanel({
+  contactId,
+  templates,
+  windowOpen,
+}: {
+  contactId: string;
+  templates: QuickReply[];
+  windowOpen: boolean;
+}) {
   const [summary, setSummary] = useState<string | null>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
@@ -41,6 +50,7 @@ export function AssistPanel({ contactId, templates }: { contactId: string; templ
   const [stageError, setStageError] = useState<string | null>(null);
   const [staging, setStaging] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [outcomeStage, setOutcomeStage] = useState<"won" | "lost" | null>(null);
 
   const [quickMatch, setQuickMatch] = useState<QuickReplyMatch | null>(null);
   const [quickNote, setQuickNote] = useState<string | null>(null);
@@ -129,19 +139,29 @@ export function AssistPanel({ contactId, templates }: { contactId: string; templ
     setStageSuggestion(result.suggestion);
   }
 
-  async function onApplyStage() {
-    if (!stageSuggestion?.stage) return;
+  async function commitStage(stage: string, reason: string | null, note: string | null) {
     setApplying(true);
     setStageError(null);
-    const result = await acceptStage(contactId, stageSuggestion.stage);
+    const result = await acceptStage(contactId, stage, { reason, note });
     setApplying(false);
     if (result.error) {
       setStageError(result.error);
       return;
     }
+    setOutcomeStage(null);
     setStageSuggestion((current) => (current ? { ...current, stage: null } : current));
-    setStageNote(`Stage set to ${stageLabel(stageSuggestion.stage)}.`);
+    setStageNote(`Stage set to ${stageLabel(stage)}.`);
     router.refresh();
+  }
+
+  function onApplyStage() {
+    if (!stageSuggestion?.stage) return;
+    if (stageSuggestion.stage === "won" || stageSuggestion.stage === "lost") {
+      setStageError(null);
+      setOutcomeStage(stageSuggestion.stage);
+      return;
+    }
+    void commitStage(stageSuggestion.stage, null, null);
   }
 
   async function onApplyTag() {
@@ -179,6 +199,10 @@ export function AssistPanel({ contactId, templates }: { contactId: string; templ
 
   function onUseQuickReply() {
     if (!quickMatch) return;
+    if (!windowOpen) {
+      setQuickNote("The reply window is closed. Send an approved template instead.");
+      return;
+    }
     const template = templates.find((item) => item.id === quickMatch.id);
     if (!template) {
       setQuickError("That quick reply is no longer saved.");
@@ -210,7 +234,7 @@ export function AssistPanel({ contactId, templates }: { contactId: string; templ
         <button type="button" onClick={onStage} disabled={staging} className={chipClass}>
           {staging ? "Looking…" : "Suggest stage"}
         </button>
-        {templates.length > 0 && (
+        {windowOpen && templates.length > 0 && (
           <button type="button" onClick={onMatch} disabled={matching} className={chipClass}>
             {matching ? "Looking…" : "Match a quick reply"}
           </button>
@@ -295,6 +319,19 @@ export function AssistPanel({ contactId, templates }: { contactId: string; templ
         </div>
       )}
 
+      {outcomeStage && (
+        <OutcomeDialog
+          stage={outcomeStage}
+          pending={applying}
+          error={stageError}
+          onCancel={() => {
+            setOutcomeStage(null);
+            setStageError(null);
+          }}
+          onSkip={(note) => void commitStage(outcomeStage, null, note)}
+          onSave={(reason, note) => void commitStage(outcomeStage, reason, note)}
+        />
+      )}
       {quickError && <p className="text-xs font-medium text-red-600 dark:text-red-400">{quickError}</p>}
       {quickNote && <p className="text-xs text-zinc-500">{quickNote}</p>}
       {quickMatch && (

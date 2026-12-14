@@ -127,6 +127,41 @@ export function PlusIcon({ className }: IconProps) {
   );
 }
 
+export function StatusSentIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={base(className)} aria-hidden>
+      <circle cx="12" cy="12" r="7" />
+    </svg>
+  );
+}
+
+export function StatusDeliveredIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" className={base(className)} aria-hidden>
+      <circle cx="12" cy="12" r="7" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function StatusReadIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={base(className)} aria-hidden>
+      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
+export function StatusFailedIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={base(className)} aria-hidden>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v5" />
+      <path d="M12 16h.01" />
+    </svg>
+  );
+}
+
 export function SparklesIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={base(className)}>

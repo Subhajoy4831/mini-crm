@@ -204,7 +204,7 @@ The Supabase **Invite user** and **Magic link** templates need to open `/auth/co
 
 ### Contacts
 
-- `/contacts` lists the team's contacts. Add one by hand with a name and phone number, change its stage straight from the list, and search by name or phone or filter by stage, assignee or tag.
+- `/contacts` lists the team's contacts, 50 at a time, with the total that matches the current search. Add one by hand with a name and phone number, change its stage straight from the list, and search by name or phone or filter by stage, assignee or tag. Search and filters cover the whole team. Export CSV downloads the list, including a won or lost reason. Import CSV adds people from `name, phone, stage, assignee, tags`, and can include `reason` and `note` when the stage is won or lost. A number already on the team is left as it is.
 - `/contacts/[id]` shows one contact: edit name and phone, set the stage and assignee, add or remove tags, and write notes.
 - Phone numbers are stored as digits with the country code and no `+` (for example `919876543210`), the format WhatsApp uses. Each number can only appear once per team.
 
@@ -220,7 +220,7 @@ Customer's WhatsApp → Meta Cloud API → POST /webhooks/whatsapp (apps/api) �
    - finds the team from the payload's `phone_number_id` (`whatsapp_accounts` table),
    - creates the contact, or updates an existing one, using the sender's WhatsApp profile name if the contact has no name yet and updating `last_message_at`,
    - inserts the message. `wa_message_id` is unique, so Meta's retries never create duplicates.
-4. Text, button and list replies are stored as text. Images, videos, voice notes, stickers, and documents keep a short label plus any caption, and store the media id so the thread can open the file. Delivery statuses are ignored for now. Opening a file needs the migration that adds `messages.media_id` and `whatsapp_secrets`.
+4. Text, button and list replies are stored as text. Images, videos, voice notes, stickers, and documents keep a short label plus any caption, and store the media id so the thread can open the file. Delivery and read receipts update a sent message to Sent, Delivered, Read, or Failed. Opening a file needs the migration that adds `messages.media_id` and `whatsapp_secrets`. Status on the bubble needs `20261214160000_message_delivery_status.sql`. Text replies are only sent within 24 hours of the customer's last message. After that, `POST /messages/send-template` sends one approved template. The owner syncs templates from Team. That needs `20261214180000_whatsapp_templates.sql`.
 
 `GET /webhooks/whatsapp` answers Meta's one-time verification when you save the webhook URL.
 
@@ -237,12 +237,14 @@ Migrations are in `supabase/migrations/`.
 | `teams` | One row per business |
 | `team_members` | Users in a team, with role `owner` or `member` |
 | `invites` | Pending and accepted invites, by email |
-| `contacts` | Leads: phone, name, stage, assignee, tags |
+| `contacts` | Leads: phone, name, stage, assignee, tags, won/lost reason |
+| `contact_events` | Who changed a contact, and how. Not editable |
 | `messages` | WhatsApp messages, inbound and outbound |
 | `notes` | Notes on a contact |
 | `reminders` | Follow-up reminders |
 | `templates` | Quick-reply templates |
 | `whatsapp_accounts` | Which team a WhatsApp number (`phone_number_id`) belongs to |
+| `whatsapp_templates` | Templates synced from the team's WhatsApp account |
 | `whatsapp_secrets` | Per-team WhatsApp access token. No policies for signed-in users |
 
 Supabase stores login credentials in its own `auth.users` table, not in these tables.

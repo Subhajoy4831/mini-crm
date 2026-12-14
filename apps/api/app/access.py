@@ -24,16 +24,33 @@ def user_id(authorization: str | None) -> str:
     return str(response.user.id)
 
 
+_MISSING = object()
+
+
 def contact(contact_id: UUID) -> dict:
-    result = (
-        supabase_admin.table("contacts")
-        .select("id, team_id, phone, name, stage, tags")
-        .eq("id", str(contact_id))
-        .limit(1)
-        .execute()
-    )
-    if not result.data:
+    row = _select_contact(contact_id, "id, team_id, phone, name, stage, tags, last_inbound_at")
+    if row is _MISSING:
+        row = _select_contact(contact_id, "id, team_id, phone, name, stage, tags")
+    if not row:
         raise HTTPException(status_code=404, detail="Contact not found")
+    return row
+
+
+def _select_contact(contact_id: UUID, columns: str):
+    try:
+        result = (
+            supabase_admin.table("contacts")
+            .select(columns)
+            .eq("id", str(contact_id))
+            .limit(1)
+            .execute()
+        )
+    except Exception as err:
+        if "last_inbound_at" in columns and "last_inbound_at" in str(err).lower():
+            return _MISSING
+        raise
+    if not result.data:
+        return None
     return result.data[0]
 
 

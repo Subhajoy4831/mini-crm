@@ -10,7 +10,8 @@ import {
   primaryButtonClass,
   StageBadge,
 } from "@/components/ui";
-import { STAGES, type Member } from "@/lib/contacts";
+import { type Member } from "@/lib/contacts";
+import { historySentence, type ContactEvent } from "@/lib/history";
 import { completeReminder } from "@/app/reminders/actions";
 import { ReminderForm } from "@/app/reminders/form";
 import {
@@ -20,9 +21,9 @@ import {
   deleteNote,
   removeTag,
   setAssignee,
-  setStage,
 } from "../actions";
 import { AutoSubmitSelect, DetailsForm } from "../components";
+import { StageField } from "../stage-field";
 
 export const instant = false;
 
@@ -30,7 +31,7 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
   const { id } = await props.params;
   const { supabase, user, team, role } = await requireTeam();
 
-  const [{ data: contact }, { data: notes }, { data: reminders }, { data: membersData }] = await Promise.all([
+  const [{ data: contact }, { data: notes }, { data: reminders }, { data: membersData }, eventResult] = await Promise.all([
     supabase
       .from("contacts")
       .select("id, name, phone, stage, assignee_id, tags, created_at")
@@ -49,11 +50,17 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
       .is("done_at", null)
       .order("due_at"),
     supabase.rpc("team_members_with_email", { t: team.id }),
+    supabase
+      .from("contact_events")
+      .select("id, actor_id, kind, source, stage, assignee_id, tag, reason, reason_note, created_at")
+      .eq("contact_id", id)
+      .order("created_at", { ascending: true }),
   ]);
 
   if (!contact) notFound();
   const members = (membersData ?? []) as Member[];
   const emailOf = (uid: string | null) => members.find((m) => m.user_id === uid)?.email ?? "Former member";
+  const events = eventResult.error ? [] : ((eventResult.data ?? []) as ContactEvent[]);
   const displayName = contact.name || `+${contact.phone}`;
   const now = new Date().getTime();
 
@@ -201,6 +208,29 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
               <p className="text-sm text-zinc-500">No notes yet.</p>
             )}
           </section>
+
+          <section className={`${cardClass} p-5`}>
+            <details open>
+              <summary className="cursor-pointer text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                History
+              </summary>
+              {events.length ? (
+                <ul className="mt-3 flex flex-col gap-2">
+                  {events.map((event) => (
+                    <li key={event.id} className="text-sm text-zinc-500">
+                      {historySentence(
+                        event,
+                        emailOf(event.actor_id),
+                        event.assignee_id ? emailOf(event.assignee_id) : null,
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-sm text-zinc-500">No changes recorded yet.</p>
+              )}
+            </details>
+          </section>
         </div>
 
         {/* Right sidebar column */}
@@ -208,19 +238,12 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
           <section className={`${cardClass} flex flex-col gap-4 p-5`}>
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Pipeline & Owner</h2>
 
-            <form action={setStage} className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5">
               <label htmlFor="stage" className="text-xs font-medium text-zinc-500">
                 Lead stage
               </label>
-              <input type="hidden" name="id" value={contact.id} />
-              <AutoSubmitSelect id="stage" name="stage" defaultValue={contact.stage} className={inputClass}>
-                {STAGES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </AutoSubmitSelect>
-            </form>
+              <StageField id="stage" contactId={contact.id} stage={contact.stage} className={inputClass} />
+            </div>
 
             <form action={setAssignee} className="flex flex-col gap-1.5">
               <label htmlFor="assignee" className="text-xs font-medium text-zinc-500">

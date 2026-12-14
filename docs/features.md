@@ -1,6 +1,6 @@
 # Mini CRM — features so far
 
-As of 13 December 2026. This describes what the product does today. Anything listed at the end is not built yet.
+As of 14 December 2026. This describes what the product does today. Anything listed at the end is not built yet.
 
 Mini CRM is a shared workspace for a small team (about 2–5 people). People sign in, belong to one team, and work leads that arrive on WhatsApp. The app has a home work list, a contact list, a shared inbox that can send replies, follow-up reminders, quick replies, and three inbox assists: a reply draft, a handoff summary, and a suggested follow-up.
 
@@ -43,7 +43,7 @@ Only the owner can invite, revoke an invite, or remove a member. Members can ope
 
 ## Contacts
 
-**Contacts** lists up to 200 people, newest message first, then newest contact.
+**Contacts** lists the whole team, 50 people at a time, newest message first, then newest contact. The heading shows the total that matches the current search and filters, for example "312 contacts". **Load more** shows the next 50. Search and filters run on every contact, not only the rows already on screen.
 
 Each row shows name (or "Unnamed"), phone with a leading `+`, stage, assignee email, tags, and a link into the inbox.
 
@@ -65,7 +65,12 @@ Stages are fixed:
 | `won` | Won |
 | `lost` | Lost |
 
-New contacts start at **New**. The stage can be changed from the list or from the contact page. The change saves as soon as the selection changes.
+New contacts start at **New**. The stage can be changed from the list or from the contact page. The change saves as soon as the selection changes. Moving to **Won** or **Lost** asks why first:
+
+- Won: Price fit, Timing, Referral / trust, or Other
+- Lost: Price, Timing, Chose someone else, No response, Not a fit, or Other
+
+An optional short note can be added. **Skip** saves the stage and the history says "No reason given". Closing the popup leaves the stage as it was. The same question appears when a suggested stage of Won or Lost is accepted.
 
 ### Assignee
 
@@ -90,6 +95,12 @@ The list can be narrowed by any combination of:
 
 A clear link resets the filters. If nothing matches, the page says so.
 
+### Spreadsheet
+
+- **Export CSV** downloads the team's contacts: name, phone (digits with the country code), stage, assignee email, tags separated by semicolons, the won/lost reason, and the optional note. A won or lost contact with no reason exports as "No reason given". The file is UTF-8. A cell that starts with `=`, `+`, `-`, or `@` is prefixed so a spreadsheet does not treat it as a formula.
+- **Import CSV** reads those same columns. `name` can be blank. `phone` is required and uses the same country-code check as adding one contact. `stage` accepts `new`, `in_talks`, `won`, `lost`, or the labels New, In Talks, Won, and Lost. `assignee` must be a teammate's email. Tags are split on `;` or `|`. `reason` and `note` are optional, and a reason is kept only when the stage is Won or Lost.
+- A number already on the team, or repeated in the file, is not changed. Up to 500 contacts per file, and the file must be 1 MB or smaller. Anyone on the team can import or export. Import does not message anyone.
+
 ### Notes
 
 - Any team member can write a note on a contact.
@@ -97,16 +108,26 @@ A clear link resets the filters. If nothing matches, the page says so.
 - The same notes appear in the inbox timeline, in time order with the WhatsApp messages, so a teammate can see them while reading the thread.
 - The author can delete their own note. There is no edit box in the app. The database does allow an author to change only the note text.
 
+### History
+
+Every contact change is kept: the contact was added by hand, imported, or created from WhatsApp, the stage changed, the owner changed, or a tag was added or removed. Each line says who did it and how: by hand, by accepting an AI suggestion, from a spreadsheet, or automatically from WhatsApp. Example: "riya@example.com moved this to In Talks · suggested by AI · Dec 14, 2:14 PM".
+
+The lines are on the contact page, and in the chat in time order with messages and notes. **Show changes** in the chat can hide them. Nobody can edit or delete a history line. This needs `20261214200000_contact_history.sql`. A pipeline board is not built; it would use these stage lines for time in each stage.
+
 ## Inbox
 
 **Inbox** is the shared conversation view.
 
-- The list shows the team's contacts, newest message first. Each row has a short preview of the latest WhatsApp message.
-- Search matches the name, phone, or preview. A "Needs reply" filter keeps only conversations whose latest message is inbound.
-- Opening a conversation shows WhatsApp messages and internal notes on one timeline. Inbound messages, outbound replies, and notes are visually distinct.
+- The list shows the team's contacts, newest message first, 50 at a time. **Load more** shows the next 50. The heading counts every conversation that matches the current search or **Needs reply** filter, including ones not yet on screen. Each row has a short preview of the latest WhatsApp message.
+- Search matches the name, phone, or preview across the whole team. **Needs reply** keeps only conversations whose latest message is inbound.
+- Opening a conversation shows WhatsApp messages, internal notes, and contact changes on one timeline. Inbound messages, outbound replies, and notes are visually distinct. Changes are small grey lines and can be hidden.
 - Photos, videos, voice notes, and files a customer sends can be opened in the thread. The browser asks the API, and the API downloads the file from Meta for that request. The bytes are not stored. Replies are still text. Messages saved before the media columns existed stay as a text label.
 - The page refreshes when a new message or contact change arrives through Supabase Realtime.
-- The composer sends a text reply. A quick reply can be inserted first. Ctrl+Enter or Cmd+Enter also sends.
+- The chat header shows **Reply window open · 3h left** or **Reply window closed**. The window is the 24 hours after the customer's last message.
+- While the window is open, the composer sends a text reply. A quick reply can be inserted first. Ctrl+Enter or Cmd+Enter also sends. A **Template** option can send an approved template as well.
+- When the window is closed, typing is turned off. The chat says it has been more than 24 hours since they last wrote, and asks for an approved template. The picker shows the template name, language, a live preview, and a box for each blank. If the template starts with a greeting, the customer's name is filled in and can be edited. One contact at a time. Nothing is scheduled or sent in bulk.
+- A sent template appears as readable text, marked as a template.
+- From home, a due follow-up or Start here's reply step opens that picker when the window is closed.
 
 Sending works when the team has a linked number in `whatsapp_accounts` and an access token. A number connected from the Team page stores its token in `whatsapp_secrets`, which signed-in users cannot read. Otherwise the API uses `WHATSAPP_ACCESS_TOKEN`. The web app calls `POST /messages/send` on the API with the signed-in person's session. The API checks that they belong to the contact's team, sends the text through the Meta Cloud API, stores the outbound message (`direction` outbound, `sent_by` set), and updates `last_message_at`. Team members still cannot write the `messages` table themselves. Opening a file calls `GET /messages/{id}/media`, which checks the same membership and streams the file.
 
@@ -134,7 +155,8 @@ The API is a Python FastAPI service. It receives messages, sends text replies, a
 - `POST /webhooks/whatsapp` checks the `X-Hub-Signature-256` header against the app secret and rejects unsigned or forged bodies. The API answers `200` before it stores the message, because Meta retries slow responses.
 - For each message, the database finds the team from the phone number ID, then creates the contact or updates the existing one. If the contact has no name yet, the sender's WhatsApp profile name is used. `last_message_at` is updated.
 - The message is stored as inbound. `wa_message_id` is unique, so a retry from Meta does not create a duplicate.
-- Text, button replies, and list replies are stored as text. Images, videos, voice notes, stickers, and documents keep a short label plus any caption, and also store the media id, kind, mime type, and filename. Delivery and read receipts are ignored.
+- Text, button replies, and list replies are stored as text. Images, videos, voice notes, stickers, and documents keep a short label plus any caption, and also store the media id, kind, mime type, and filename.
+- Delivery and read receipts update the outbound row. Status only moves forward: sent, then delivered, then read. A failure replaces any of those and stays, with a short reason such as "Customer's reply window has closed" or "Number not on WhatsApp". A later "delivered" does not replace "read" or "failed". This needs `20261214160000_message_delivery_status.sql`.
 - A message for a phone number ID that is not linked to a team is skipped.
 
 ### Send
@@ -143,6 +165,14 @@ The API is a Python FastAPI service. It receives messages, sends text replies, a
 - The body is a contact id and the text (1–4096 characters).
 - The API uses the team's `phone_number_id` and that team's token (or `WHATSAPP_ACCESS_TOKEN` when the team has none). It stores Meta's message id on the outbound row.
 - If WhatsApp accepts the message and the database insert fails, the API says so and tells the sender not to retry, because a second try would message the customer again.
+- If WhatsApp rejects the message, the row is still saved with status failed and the reason, and the composer shows that reason. The open chat refreshes when the status changes. The bubble uses small circle, dot, and eye icons, not tick marks.
+- Text is refused once the reply window is closed, including from the API. `POST /messages/send-template` sends one approved template. The stored row is the filled-in text, marked as a template. This needs `20261214180000_whatsapp_templates.sql`.
+
+### Templates
+
+- The owner presses **Sync templates** on Team. The page shows when they were last synced.
+- The list includes pending and rejected templates. Only approved ones can be sent. A template that needs a file header is listed and cannot be sent from here.
+- Templates are created and edited in WhatsApp Manager. The Team page links there.
 
 `GET /` and `GET /health` only confirm that the API process is up.
 
@@ -166,7 +196,7 @@ These run from the inbox for the open contact. Each one reads that contact's mes
 - **Summarize** shows a few sentences: what the customer wants, what was already promised, and what is still open. It stays on the screen until they save it as a note.
 - **Suggest follow-up** proposes one reminder when the thread mentions a time to continue. Accepting it creates a normal reminder assigned to the person who clicked. Dismissing it saves nothing.
 - **Read** sits on a photo, sticker, voice note, or file. A photo is described, a voice note is transcribed, and a document is summarized. The text stays on the screen. A video is played in the thread and is not read. Files over 8 MB are left for download.
-- **Suggest stage** proposes one stage change and one tag. Apply stage and Add tag write the usual contact fields. Dismissing saves nothing.
+- **Suggest stage** proposes one stage change and one tag. Apply stage and Add tag write the usual contact fields. Won or Lost still asks why. Dismissing saves nothing. The history line says it was suggested by AI.
 - **Match a quick reply** offers one saved template when it fits the latest message. Insert puts that saved text in the composer.
 - **Start here** on home walks today's due follow-ups, waiting chats, unassigned leads, and quiet In Talks contacts one person at a time. It says who, why, and the next click. The same note sits on that chat until you reply, save the reminder, take the lead, or skip. Nothing is sent until you send it. The reminder and the owner are saved only when you accept them.
 
@@ -174,6 +204,6 @@ They call `POST /ai/draft`, `POST /ai/summary`, `POST /ai/follow-up`, `POST /ai/
 
 ## Not built yet
 
-- A pipeline board, a won/lost reason, and a history of stage or assignee changes
-- Sending anything other than text
+- A pipeline board. Stage changes are already recorded, which is what a board needs for time in each stage
+- Sending photos, videos, or files
 - BullMQ jobs and Razorpay

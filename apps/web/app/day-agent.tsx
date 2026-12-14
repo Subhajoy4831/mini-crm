@@ -8,7 +8,7 @@ import { Avatar, cardClass, primaryButtonClass } from "@/components/ui";
 import { acceptFollowUp, dayPlan, takeLead, type DayItem } from "./inbox/ai-actions";
 import { advanceGuide, doneSentence, readGuide, readLastChange, stepSentence, writeGuide } from "@/lib/guide";
 
-export function DayAgent() {
+export function DayAgent({ closedIds }: { closedIds: string[] }) {
   const [items, setItems] = useState<DayItem[] | null>(null);
   const [empty, setEmpty] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,12 +108,24 @@ export function DayAgent() {
               <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Start with {first.name}.</p>
               <p className="mt-1 text-sm text-zinc-800 dark:text-zinc-200">{stepSentence(first)}</p>
               <p className="mt-1 text-xs leading-5 text-zinc-500">{first.why}</p>
+              {first.action === "reply" && closedIds.includes(first.contact_id) && (
+                <p className="mt-1 text-xs leading-5 text-zinc-500">
+                  Their reply window is closed, so this opens an approved template.
+                </p>
+              )}
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {first.action === "reply" && (
-              <Link href={`/inbox/${first.contact_id}`} className={`${primaryButtonClass} px-2.5 py-1 text-xs`}>
-                Open chat
+              <Link
+                href={
+                  closedIds.includes(first.contact_id)
+                    ? `/inbox/${first.contact_id}?template=1`
+                    : `/inbox/${first.contact_id}`
+                }
+                className={`${primaryButtonClass} px-2.5 py-1 text-xs`}
+              >
+                {closedIds.includes(first.contact_id) ? "Send a template" : "Open chat"}
               </Link>
             )}
             {first.action === "remind" && (
@@ -138,7 +150,11 @@ export function DayAgent() {
             )}
             {first.action !== "reply" && (
               <Link
-                href={`/inbox/${first.contact_id}`}
+                href={
+                  closedIds.includes(first.contact_id)
+                    ? `/inbox/${first.contact_id}?template=1`
+                    : `/inbox/${first.contact_id}`
+                }
                 className="text-xs font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
               >
                 Open chat

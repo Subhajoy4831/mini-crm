@@ -10,8 +10,8 @@ import {
   stagePillClass,
 } from "@/components/ui";
 import { STAGES, isStage, stageLabel, type Member } from "@/lib/contacts";
-import { setStage } from "./actions";
-import { AutoSubmitSelect, NewContactForm } from "./components";
+import { StageField } from "./stage-field";
+import { ImportContacts, NewContactForm } from "./components";
 
 export const instant = false;
 
@@ -22,16 +22,18 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
   const stage = one(sp.stage);
   const assignee = one(sp.assignee);
   const tag = one(sp.tag);
+  const requested = Number(one(sp.shown));
+  const shown = Number.isFinite(requested) ? Math.min(Math.max(Math.floor(requested), 50), 10000) : 50;
 
   const { supabase, user, team, role } = await requireTeam();
 
   let query = supabase
     .from("contacts")
-    .select("id, name, phone, stage, assignee_id, tags, last_message_at, created_at")
+    .select("id, name, phone, stage, assignee_id, tags, last_message_at, created_at", { count: "exact" })
     .eq("team_id", team.id)
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
-    .limit(200);
+    .range(0, shown - 1);
 
   if (q) {
     // Strip characters that have meaning in PostgREST's or() filter syntax.
@@ -46,13 +48,15 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
   else if (assignee) query = query.eq("assignee_id", assignee);
   if (tag) query = query.contains("tags", [tag]);
 
-  const [{ data: contacts, error }, { data: membersData }] = await Promise.all([
+  const [{ data: contacts, error, count }, { data: membersData }] = await Promise.all([
     query,
     supabase.rpc("team_members_with_email", { t: team.id }),
   ]);
   const members = (membersData ?? []) as Member[];
   const emailOf = (id: string | null) => members.find((m) => m.user_id === id)?.email;
   const filtered = Boolean(q || stage || assignee || tag);
+  const total = count ?? contacts?.length ?? 0;
+  const moreHref = contactsHref({ q, stage, assignee, tag, shown: shown + 50 });
 
   return (
     <AppShell teamName={team.name} email={user.email ?? ""} role={role}>
@@ -63,7 +67,7 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
               Contacts
             </h1>
             <span className="rounded-full bg-zinc-200/70 px-2.5 py-0.5 text-xs font-medium tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-              {contacts?.length ?? 0}
+              {total} {total === 1 ? "contact" : "contacts"}
             </span>
           </div>
           <p className="mt-1 text-sm text-zinc-500">
@@ -78,6 +82,9 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
           Add a new contact
         </h2>
         <NewContactForm />
+        <div className="mt-3">
+          <ImportContacts />
+        </div>
       </section>
 
       {/* Filters toolbar */}
@@ -160,25 +167,12 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
                       +{c.phone}
                     </td>
                     <td className="px-4 py-3">
-                      <form action={setStage}>
-                        <input type="hidden" name="id" value={c.id} />
-                        <AutoSubmitSelect
-                          name="stage"
-                          defaultValue={c.stage}
-                          aria-label={`Stage: ${stageLabel(c.stage)}`}
-                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-emerald-500/20 ${stagePillClass(c.stage)}`}
-                        >
-                          {STAGES.map((s) => (
-                            <option
-                              key={s.value}
-                              value={s.value}
-                              className="bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
-                            >
-                              {s.label}
-                            </option>
-                          ))}
-                        </AutoSubmitSelect>
-                      </form>
+                      <StageField
+                        contactId={c.id}
+                        stage={c.stage}
+                        ariaLabel={`Stage: ${stageLabel(c.stage)}`}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-emerald-500/20 ${stagePillClass(c.stage)}`}
+                      />
                     </td>
                     <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                       {assigneeEmail ? (
@@ -217,6 +211,13 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
               })}
             </tbody>
           </table>
+          {contacts.length < total && (
+            <div className="border-t border-zinc-100 px-4 py-3 text-center dark:border-zinc-800">
+              <Link href={moreHref} className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+                Load more
+              </Link>
+            </div>
+          )}
         </div>
       ) : (
         <div className={`${cardClass} flex flex-col items-center justify-center gap-2 py-12 text-center`}>
@@ -235,4 +236,15 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
       )}
     </AppShell>
   );
+}
+
+function contactsHref(args: { q: string; stage: string; assignee: string; tag: string; shown: number }) {
+  const params = new URLSearchParams();
+  if (args.q) params.set("q", args.q);
+  if (isStage(args.stage)) params.set("stage", args.stage);
+  if (args.assignee) params.set("assignee", args.assignee);
+  if (args.tag) params.set("tag", args.tag);
+  if (args.shown > 50) params.set("shown", String(args.shown));
+  const query = params.toString();
+  return query ? `/contacts?${query}` : "/contacts";
 }

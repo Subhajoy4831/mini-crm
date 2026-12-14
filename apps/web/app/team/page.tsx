@@ -4,18 +4,32 @@ import { Avatar, cardClass } from "@/components/ui";
 import { removeMember, revokeInvite } from "./actions";
 import { ConnectWhatsapp } from "./connect-whatsapp";
 import { InviteForm } from "./invite-form";
+import { SyncTemplates } from "./sync-templates";
 
 export const instant = false;
 
 type Member = { user_id: string; email: string; role: "owner" | "member" };
-type Account = { display_phone: string | null; phone_number_id: string };
+type Account = {
+  display_phone: string | null;
+  phone_number_id: string;
+  waba_id: string | null;
+  templates_synced_at: string | null;
+};
+type StoredTemplate = {
+  id: string;
+  name: string;
+  language: string;
+  status: string;
+  body_text: string;
+  needs_media: boolean;
+};
 type Setup = { configured: boolean; appId: string; configId: string; note?: string };
 
 export default async function TeamPage() {
   const { supabase, user, team, role } = await requireTeam();
   const isOwner = role === "owner";
 
-  const [{ data: members }, { data: invites }, { data: account }] = await Promise.all([
+  const [{ data: members }, { data: invites }, account, templateList] = await Promise.all([
     supabase.rpc("team_members_with_email", { t: team.id }),
     supabase
       .from("invites")
@@ -23,11 +37,8 @@ export default async function TeamPage() {
       .eq("team_id", team.id)
       .is("accepted_at", null)
       .order("created_at"),
-    supabase
-      .from("whatsapp_accounts")
-      .select("display_phone, phone_number_id")
-      .eq("team_id", team.id)
-      .maybeSingle(),
+    loadAccount(supabase, team.id),
+    loadTemplates(supabase, team.id),
   ]);
 
   let setup: Setup = { configured: false, appId: "", configId: "" };
@@ -57,7 +68,7 @@ export default async function TeamPage() {
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">WhatsApp number</h2>
           <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">{numberLabel(account)}</p>
           <p className="mt-1 mb-3 text-xs leading-5 text-zinc-500">
-            Customers message this number. The whole team sees those chats. Replies are still text.
+            Customers message this number. The whole team sees those chats. Replies are text for 24 hours after they write, then an approved template.
           </p>
           {isOwner && (
             <ConnectWhatsapp
@@ -66,6 +77,55 @@ export default async function TeamPage() {
               configured={setup.configured}
               note={setup.note}
             />
+          )}
+        </section>
+        <section className={`${cardClass} p-5`}>
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Message templates</h2>
+          <p className="mt-1 text-xs leading-5 text-zinc-500">
+            {account?.templates_synced_at
+              ? `Last synced ${new Date(account.templates_synced_at).toLocaleString()}.`
+              : "Not synced yet."}{" "}
+            Only approved templates can be sent. Pending and rejected ones stay on this list.
+          </p>
+          <a
+            href={managerHref(account?.waba_id ?? null)}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 inline-block text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+          >
+            Create and edit templates in WhatsApp Manager
+          </a>
+          {templateList.missing ? (
+            <p className="mt-3 text-sm text-zinc-500">Apply the latest database migration, then sync templates.</p>
+          ) : templateList.rows.length ? (
+            <ul className="mt-3 max-h-64 divide-y divide-zinc-100 overflow-y-auto dark:divide-zinc-800/80">
+              {templateList.rows.map((template) => (
+                <li key={template.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                      {template.name}{" "}
+                      <span className="font-normal text-zinc-500">· {template.language}</span>
+                    </p>
+                    {template.body_text && (
+                      <p className="truncate text-xs text-zinc-500">{template.body_text}</p>
+                    )}
+                    {template.needs_media && template.status === "approved" && (
+                      <p className="text-xs text-zinc-500">Needs a file. This app cannot send it.</p>
+                    )}
+                  </div>
+                  <span className="shrink-0 rounded-full border border-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:border-zinc-700 dark:text-zinc-300">
+                    {statusLabel(template.status)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-zinc-500">No templates yet.</p>
+          )}
+          {isOwner && (
+            <div className="mt-3">
+              <SyncTemplates />
+            </div>
           )}
         </section>
         <section className={`${cardClass} overflow-hidden`}>
@@ -158,6 +218,63 @@ export default async function TeamPage() {
       </div>
     </AppShell>
   );
+}
+
+function managerHref(wabaId: string | null) {
+  if (wabaId && /^\d{1,32}$/.test(wabaId)) {
+    return `https://business.facebook.com/wa/manage/message-templates/?waba_id=${wabaId}`;
+  }
+  return "https://business.facebook.com/latest/whatsapp_manager/message_templates";
+}
+
+function statusLabel(status: string) {
+  const known: Record<string, string> = {
+    approved: "Approved",
+    pending: "Pending",
+    rejected: "Rejected",
+    paused: "Paused",
+    disabled: "Disabled",
+    in_appeal: "In appeal",
+    pending_deletion: "Pending deletion",
+  };
+  return known[status] ?? status.replaceAll("_", " ");
+}
+
+async function loadAccount(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  teamId: string,
+): Promise<Account | null> {
+  const full = await supabase
+    .from("whatsapp_accounts")
+    .select("display_phone, phone_number_id, waba_id, templates_synced_at")
+    .eq("team_id", teamId)
+    .maybeSingle();
+  if (!full.error) return full.data as Account | null;
+  if (!/templates_synced_at/i.test(full.error.message)) return null;
+  const plain = await supabase
+    .from("whatsapp_accounts")
+    .select("display_phone, phone_number_id, waba_id")
+    .eq("team_id", teamId)
+    .maybeSingle();
+  if (!plain.data) return null;
+  return { ...plain.data, templates_synced_at: null };
+}
+
+async function loadTemplates(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  teamId: string,
+): Promise<{ rows: StoredTemplate[]; missing: boolean }> {
+  const result = await supabase
+    .from("whatsapp_templates")
+    .select("id, name, language, status, body_text, needs_media")
+    .eq("team_id", teamId)
+    .order("status")
+    .order("name");
+  if (!result.error) return { rows: (result.data ?? []) as StoredTemplate[], missing: false };
+  if (/whatsapp_templates|schema cache|does not exist/i.test(result.error.message)) {
+    return { rows: [], missing: true };
+  }
+  return { rows: [], missing: false };
 }
 
 function numberLabel(account: Account | null) {

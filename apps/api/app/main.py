@@ -11,6 +11,7 @@ from app.env import env
 from app.media import router as media_router
 from app.messages import router as messages_router
 from app.team_api import router as team_router
+from app.wa_templates import router as wa_templates_router
 from app.whatsapp import router as whatsapp_router
 
 
@@ -25,6 +26,7 @@ app.include_router(whatsapp_router, prefix="/webhooks/whatsapp")
 app.include_router(messages_router)
 app.include_router(media_router)
 app.include_router(team_router)
+app.include_router(wa_templates_router)
 app.include_router(ai_router)
 
 

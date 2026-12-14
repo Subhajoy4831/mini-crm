@@ -27,18 +27,20 @@ export function InboxShell({
   const inThread = pathname.startsWith("/inbox/");
   const [query, setQuery] = useState("");
   const [onlyWaiting, setOnlyWaiting] = useState(false);
+  const [shown, setShown] = useState(50);
 
   const waitingCount = items.filter((item) => item.waiting).length;
   const q = query.trim().toLowerCase();
-  const visible = items.filter((item) => {
+  const matched = items.filter((item) => {
     if (onlyWaiting && !item.waiting) return false;
     if (!q) return true;
     return (
       item.title.toLowerCase().includes(q) ||
-      item.phone.includes(q) ||
+      item.phone.includes(q.replace(/\D/g, "") || q) ||
       (item.preview?.toLowerCase().includes(q) ?? false)
     );
   });
+  const visible = matched.slice(0, shown);
 
   return (
     <div className="grid min-h-0 flex-1 bg-white md:grid-cols-[320px_1fr] dark:bg-[#101513]">
@@ -47,11 +49,19 @@ export function InboxShell({
       >
         <div className="flex flex-col gap-2.5 border-b border-zinc-200/80 p-3.5 dark:border-zinc-800">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Inbox</h1>
+            <div>
+              <h1 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Inbox</h1>
+              <p className="text-[11px] tabular-nums text-zinc-500">
+                {matched.length} {matched.length === 1 ? "conversation" : "conversations"}
+              </p>
+            </div>
             <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 text-xs dark:bg-zinc-900">
               <button
                 type="button"
-                onClick={() => setOnlyWaiting(false)}
+                onClick={() => {
+                  setOnlyWaiting(false);
+                  setShown(50);
+                }}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   !onlyWaiting
                     ? "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100"
@@ -62,7 +72,10 @@ export function InboxShell({
               </button>
               <button
                 type="button"
-                onClick={() => setOnlyWaiting(true)}
+                onClick={() => {
+                  setOnlyWaiting(true);
+                  setShown(50);
+                }}
                 className={`rounded-md px-2.5 py-1 font-medium transition ${
                   onlyWaiting
                     ? "bg-white text-emerald-700 shadow-2xs dark:bg-zinc-800 dark:text-emerald-300"
@@ -78,7 +91,10 @@ export function InboxShell({
             <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setShown(50);
+              }}
               placeholder="Search conversations"
               className="w-full rounded-lg border border-zinc-200 bg-zinc-50/70 py-1.5 pr-3 pl-8 text-sm text-zinc-900 placeholder:text-zinc-400 transition focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-100 dark:focus:bg-zinc-900"
             />
@@ -144,6 +160,15 @@ export function InboxShell({
             <p className="p-6 text-center text-sm text-zinc-500">
               {items.length ? "No conversations match that filter." : "No contacts yet."}
             </p>
+          )}
+          {shown < matched.length && (
+            <button
+              type="button"
+              onClick={() => setShown((count) => count + 50)}
+              className="w-full py-3 text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+            >
+              Load more
+            </button>
           )}
         </div>
       </aside>

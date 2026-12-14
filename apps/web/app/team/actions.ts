@@ -57,6 +57,39 @@ export async function removeMember(formData: FormData) {
   revalidatePath("/team");
 }
 
+export type SyncState = { error?: string; message?: string } | undefined;
+
+export async function syncTemplates(_prev: SyncState, formData: FormData): Promise<SyncState> {
+  void formData;
+  const { supabase, role } = await requireTeam();
+  if (role !== "owner") return { error: "Only the team owner can sync templates." };
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) redirect("/login");
+
+  const apiUrl = process.env.API_URL;
+  if (!apiUrl) return { error: "API_URL is not set for the web app." };
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl.replace(/\/$/, "")}/whatsapp/templates/sync`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+  } catch {
+    return { error: "Could not reach the API. Is it running on port 4000?" };
+  }
+
+  const data = (await response.json().catch(() => null)) as { detail?: unknown; count?: number } | null;
+  if (!response.ok) return { error: detailMessage(data?.detail) };
+  revalidatePath("/team");
+  revalidatePath("/inbox");
+  const count = typeof data?.count === "number" ? data.count : 0;
+  return { message: count === 1 ? "Synced 1 template." : `Synced ${count} templates.` };
+}
+
 export async function connectWhatsapp(input: {
   code: string;
   phoneNumberId: string;

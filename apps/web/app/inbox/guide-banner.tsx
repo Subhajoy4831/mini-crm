@@ -14,7 +14,7 @@ import {
 } from "@/lib/guide";
 import { primaryButtonClass } from "@/components/ui";
 
-export function GuideBanner({ contactId }: { contactId: string }) {
+export function GuideBanner({ contactId, windowOpen }: { contactId: string; windowOpen: boolean }) {
   const [step, setStep] = useState<DayItem | null>(null);
   const [handoff, setHandoff] = useState<GuideChange | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +77,9 @@ export function GuideBanner({ contactId }: { contactId: string }) {
             <p className="mt-0.5 text-xs text-emerald-900/70 dark:text-emerald-100/70">{step.why}</p>
             {step.action === "reply" && (
               <p className="mt-1 text-xs text-emerald-900/70 dark:text-emerald-100/70">
-                Write the reply below. A draft can fill the box. Nothing goes out until you send.
+                {windowOpen
+                  ? "Write the reply below. A draft can fill the box. Nothing goes out until you send."
+                  : "The reply window is closed. Pick an approved template below. Nothing goes out until you send."}
               </p>
             )}
           </div>

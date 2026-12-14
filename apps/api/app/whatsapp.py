@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 logger = logging.getLogger("uvicorn.error")
 
+from app.delivery import reason_from_status
 from app.env import env
 from app.supabase import supabase_admin
 
@@ -81,7 +82,7 @@ def _handle_payload(payload: object) -> None:
             if not isinstance(phone_number_id, str) or not phone_number_id:
                 continue
 
-            # Delivery/read receipts (value.statuses) are ignored until we send messages.
+            _apply_statuses(_as_list(_dig(value, "statuses")))
             contacts = _as_list(_dig(value, "contacts"))
             for message in _as_list(_dig(value, "messages")):
                 if not isinstance(message, dict):
@@ -89,6 +90,33 @@ def _handle_payload(payload: object) -> None:
                 sender = message.get("from")
                 profile_name = _profile_name(contacts, sender if isinstance(sender, str) else None)
                 _ingest(phone_number_id, message, profile_name)
+
+
+def _apply_statuses(statuses: list) -> None:
+    for status in statuses:
+        if not isinstance(status, dict):
+            continue
+        wa_id = status.get("id")
+        name = status.get("status")
+        if not isinstance(wa_id, str) or name not in ("sent", "delivered", "read", "failed"):
+            continue
+        reason = reason_from_status(status) if name == "failed" else ""
+        try:
+            supabase_admin.rpc(
+                "apply_whatsapp_status",
+                {"p_wa_message_id": wa_id, "p_status": name, "p_error": reason},
+            ).execute()
+        except Exception as err:
+            if _missing_status_fn(err):
+                logger.warning("[whatsapp] delivery status migration is not applied yet")
+                return
+            detail = getattr(err, "message", None) or str(err)
+            logger.error("[whatsapp] status update failed %s %s", wa_id, detail[:300])
+
+
+def _missing_status_fn(err: Exception) -> bool:
+    detail = (getattr(err, "message", None) or str(err)).lower()
+    return "apply_whatsapp_status" in detail or "pgrst202" in detail or "could not find the function" in detail
 
 
 def _ingest(phone_number_id: str, message: dict, profile_name: str | None) -> None:

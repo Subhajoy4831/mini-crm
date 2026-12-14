@@ -3,6 +3,7 @@ import { requireTeam } from "@/lib/team";
 import { AppShell } from "@/components/app-shell";
 import { CheckIcon, ClockIcon, ContactsIcon, InboxIcon } from "@/components/icons";
 import { Avatar, cardClass, primaryButtonClass, secondaryButtonClass, StageBadge } from "@/components/ui";
+import { replyWindow } from "@/lib/reply-window";
 import { DayAgent } from "./day-agent";
 import { completeReminder } from "./reminders/actions";
 
@@ -18,6 +19,8 @@ type ContactRow = {
   assignee_id: string | null;
   last_message_at: string | null;
   created_at: string;
+  last_inbound_at: string | null;
+  windowKnown: boolean;
 };
 
 type MessageRow = {
@@ -40,11 +43,7 @@ export default async function Home() {
   endOfToday.setHours(23, 59, 59, 999);
 
   const [{ data: contactData }, { data: messageData }, { data: reminderData }] = await Promise.all([
-    supabase
-      .from("contacts")
-      .select("id, name, phone, stage, assignee_id, last_message_at, created_at")
-      .eq("team_id", team.id)
-      .limit(200),
+    loadHomeContacts(supabase, team.id),
     supabase
       .from("messages")
       .select("contact_id, direction, created_at")
@@ -146,7 +145,9 @@ export default async function Home() {
         />
       </div>
 
-      <DayAgent />
+      <DayAgent
+        closedIds={contacts.filter((contact) => contact.windowKnown && !replyWindow(contact.last_inbound_at).open).map((contact) => contact.id)}
+      />
 
       {/* Action Queues */}
       <div className="grid gap-5 lg:grid-cols-2">
@@ -159,7 +160,7 @@ export default async function Home() {
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {reminders.map((reminder) => (
                 <li key={reminder.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                  <Link href={`/contacts/${reminder.contact_id}`} className="group flex min-w-0 items-start gap-3">
+                  <Link href={followUpHref(byId.get(reminder.contact_id), reminder.contact_id)} className="group flex min-w-0 items-start gap-3">
                     <Avatar label={reminder.contactName} size="sm" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -219,7 +220,7 @@ export default async function Home() {
                 return (
                   <li key={item.id} className="py-3 first:pt-0 last:pb-0">
                     <Link
-                      href={`/inbox/${item.id}`}
+                      href={chatHref(item.contact)}
                       className="group flex items-center justify-between gap-3"
                     >
                       <div className="flex min-w-0 items-center gap-3">
@@ -311,7 +312,7 @@ export default async function Home() {
                 const stamp = contact.last_message_at ?? contact.created_at;
                 return (
                   <li key={contact.id} className="py-3 first:pt-0 last:pb-0">
-                    <Link href={`/inbox/${contact.id}`} className="group flex items-center justify-between gap-3">
+                    <Link href={chatHref(contact)} className="group flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <Avatar label={name} size="sm" />
                         <div className="min-w-0">
@@ -407,6 +408,45 @@ function QueueCard({
       <div className="flex-1 p-5">{children}</div>
     </section>
   );
+}
+
+function windowClosed(contact: ContactRow | undefined): boolean {
+  return Boolean(contact?.windowKnown && !replyWindow(contact.last_inbound_at).open);
+}
+
+function chatHref(contact: ContactRow | undefined): string {
+  if (!contact) return "/inbox";
+  return windowClosed(contact) ? `/inbox/${contact.id}?template=1` : `/inbox/${contact.id}`;
+}
+
+function followUpHref(contact: ContactRow | undefined, contactId: string): string {
+  return windowClosed(contact) ? `/inbox/${contactId}?template=1` : `/contacts/${contactId}`;
+}
+
+async function loadHomeContacts(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  teamId: string,
+): Promise<{ data: ContactRow[] | null }> {
+  const columns = "id, name, phone, stage, assignee_id, last_message_at, created_at";
+  const full = await supabase
+    .from("contacts")
+    .select(`${columns}, last_inbound_at`)
+    .eq("team_id", teamId)
+    .limit(200);
+  if (!full.error) {
+    return {
+      data: ((full.data ?? []) as Omit<ContactRow, "windowKnown">[]).map((row) => ({ ...row, windowKnown: true })),
+    };
+  }
+  if (!/last_inbound_at/i.test(full.error.message)) return { data: [] };
+  const plain = await supabase.from("contacts").select(columns).eq("team_id", teamId).limit(200);
+  return {
+    data: ((plain.data ?? []) as Omit<ContactRow, "last_inbound_at" | "windowKnown">[]).map((row) => ({
+      ...row,
+      last_inbound_at: null,
+      windowKnown: false,
+    })),
+  };
 }
 
 function Empty({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {

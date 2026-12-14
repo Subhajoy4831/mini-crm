@@ -57,7 +57,7 @@ export const landing = {
     items: [
       {
         title: "One inbox for the business number.",
-        body: "Everyone sees every conversation. \"Needs reply\" keeps the chats where the customer spoke last. You answer in the browser; the message goes out from that number. New messages show up while the inbox is open. Photos, videos, voice notes, and files they send can be opened in the thread. A photo, voice note, or file can also be read as text on the screen. That reading is not stored. Replies are text.",
+        body: "Everyone sees every conversation. \"Needs reply\" keeps the chats where the customer spoke last. You answer in the browser; the message goes out from that number. A message you send shows Sent, then Delivered or Read, or Failed with the reason. New messages show up while the inbox is open. Photos, videos, voice notes, and files they send can be opened in the thread. A photo, voice note, or file can also be read as text on the screen. That reading is not stored. You can reply in text for 24 hours after they last wrote. After that, the chat asks for a template the owner synced from the Team page. Templates are created in WhatsApp Manager. You send one contact at a time.",
       },
       {
         title: "Home is the work, not a report.",
@@ -65,7 +65,7 @@ export const landing = {
       },
       {
         title: "A name next to every lead.",
-        body: "Assign a teammate, or leave it unassigned and filter those out. Stages are New, In Talks, Won, and Lost. Filter by stage, assignee, or tag. A suggestion can offer one stage change and one tag. It is applied only when you accept it.",
+        body: "Assign a teammate, or leave it unassigned and filter those out. Stages are New, In Talks, Won, and Lost. Moving someone to Won or Lost asks why, and skipping leaves “No reason given”. The change stays on the contact and in the chat. Filter by stage, assignee, or tag. A suggestion can offer one stage change and one tag. It is applied only when you accept it, and Won or Lost still asks why. The list can be downloaded as a spreadsheet, including that reason. A sheet can add people by name and phone, and can set the stage, owner, and tags. A number already on the team is left as it is.",
       },
       {
         title: "A note in the thread, not in a side chat.",
@@ -188,7 +188,7 @@ export const landing = {
       {
         question: "Can I send images or documents?",
         answer:
-          "You can open photos, videos, voice notes, and files a customer sends. You still send text only.",
+          "You can open photos, videos, voice notes, and files a customer sends. You still send text. After 24 hours without a message from them, that text has to be a template Meta has approved.",
       },
       {
         question: "Is my data separate from other businesses?",

@@ -7,17 +7,28 @@ import { inputClass, primaryButtonClass } from "@/components/ui";
 import { draftReply } from "./ai-actions";
 import { sendReply, type SendState } from "./actions";
 import { advanceGuide } from "@/lib/guide";
+import type { WaTemplate } from "@/lib/wa-template";
+import { TemplatePicker } from "./template-picker";
 
 export type QuickReply = { id: string; title: string; body: string };
 
 export function Composer({
   contactId,
+  contactName,
   templates,
+  waTemplates,
+  windowOpen,
+  openTemplate,
 }: {
   contactId: string;
+  contactName: string | null;
   templates: QuickReply[];
+  waTemplates: WaTemplate[];
+  windowOpen: boolean;
+  openTemplate: boolean;
 }) {
   const [body, setBody] = useState("");
+  const [showTemplate, setShowTemplate] = useState(openTemplate || !windowOpen);
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [state, action, pending] = useActionState<SendState, FormData>(
@@ -47,11 +58,18 @@ export function Composer({
   }
 
   return (
-    <form
-      ref={formRef}
-      action={action}
-      className="flex flex-col gap-2.5 border-t border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-[#101513]"
-    >
+    <div className="flex flex-col gap-2.5 border-t border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-[#101513]">
+      {(showTemplate || !windowOpen) && (
+        <TemplatePicker
+          contactId={contactId}
+          contactName={contactName}
+          templates={waTemplates}
+          windowOpen={windowOpen}
+          focus={openTemplate || !windowOpen}
+        />
+      )}
+      {windowOpen && (
+    <form ref={formRef} action={action} className="flex flex-col gap-2.5">
       <input type="hidden" name="contact_id" value={contactId} />
       {templates.length > 0 && (
         <div className="flex items-center gap-2">
@@ -92,15 +110,24 @@ export function Composer({
       />
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col items-start gap-1">
-          <button
-            type="button"
-            onClick={onDraft}
-            disabled={drafting || pending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200"
-          >
-            <SparklesIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            {drafting ? "Drafting…" : "Draft reply"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onDraft}
+              disabled={drafting || pending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200"
+            >
+              <SparklesIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              {drafting ? "Drafting…" : "Draft reply"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowTemplate((open) => !open)}
+              className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/50 dark:hover:text-emerald-200"
+            >
+              {showTemplate ? "Hide template" : "Template"}
+            </button>
+          </div>
           {draftError ? (
             <p className="text-xs font-medium text-red-600 dark:text-red-400">{draftError}</p>
           ) : state?.error ? (
@@ -115,5 +142,7 @@ export function Composer({
         </button>
       </div>
     </form>
+      )}
+    </div>
   );
 }

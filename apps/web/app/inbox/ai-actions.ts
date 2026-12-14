@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { changeContact, cleanOutcome } from "@/lib/contact-change";
 import { isStage, normalizeTag } from "@/lib/contacts";
 import { requireTeam } from "@/lib/team";
 import { refreshContact } from "@/lib/refresh";
@@ -136,8 +137,13 @@ export async function takeLead(contactId: string): Promise<{ error?: string }> {
     .maybeSingle();
   if (!contact) return { error: "Contact not found." };
   if (contact.assignee_id) return { error: "This lead already has an owner." };
-  const { error } = await supabase.from("contacts").update({ assignee_id: user.id }).eq("id", contactId);
-  if (error) return { error: error.message };
+  const result = await changeContact(supabase, {
+    contactId,
+    kind: "owner",
+    source: "hand",
+    assigneeId: user.id,
+  });
+  if (result.error) return result;
   refreshContact(contactId);
   return {};
 }
@@ -164,8 +170,14 @@ export async function saveSummaryNote(contactId: string, summary: string): Promi
   return {};
 }
 
-export async function acceptStage(contactId: string, stage: string): Promise<{ error?: string }> {
+export async function acceptStage(
+  contactId: string,
+  stage: string,
+  outcome?: { reason?: string | null; note?: string | null },
+): Promise<{ error?: string }> {
   if (!isStage(stage)) return { error: "That stage is not one of the four." };
+  const cleaned = cleanOutcome(stage, outcome?.reason ?? null, outcome?.note ?? null);
+  if (cleaned.error) return { error: cleaned.error };
   const { supabase, team } = await requireTeam();
   const { data: contact } = await supabase
     .from("contacts")
@@ -174,8 +186,15 @@ export async function acceptStage(contactId: string, stage: string): Promise<{ e
     .eq("team_id", team.id)
     .maybeSingle();
   if (!contact) return { error: "Contact not found." };
-  const { error } = await supabase.from("contacts").update({ stage }).eq("id", contactId);
-  if (error) return { error: error.message };
+  const result = await changeContact(supabase, {
+    contactId,
+    kind: "stage",
+    source: "ai",
+    stage,
+    reason: cleaned.reason,
+    note: cleaned.note,
+  });
+  if (result.error) return result;
   refreshContact(contactId);
   return {};
 }
@@ -186,16 +205,13 @@ export async function acceptTag(contactId: string, raw: string): Promise<{ error
   const { supabase, team } = await requireTeam();
   const { data: contact } = await supabase
     .from("contacts")
-    .select("id, tags")
+    .select("id")
     .eq("id", contactId)
     .eq("team_id", team.id)
     .maybeSingle();
   if (!contact) return { error: "Contact not found." };
-  const tags = Array.isArray(contact.tags) ? contact.tags : [];
-  if (!tags.includes(tag)) {
-    const { error } = await supabase.from("contacts").update({ tags: [...tags, tag] }).eq("id", contactId);
-    if (error) return { error: error.message };
-  }
+  const result = await changeContact(supabase, { contactId, kind: "tag_added", source: "ai", tag });
+  if (result.error) return result;
   refreshContact(contactId);
   return {};
 }
