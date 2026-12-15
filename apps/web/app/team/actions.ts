@@ -7,6 +7,19 @@ import { requireTeam } from "@/lib/team";
 
 export type InviteState = { error?: string; message?: string } | undefined;
 
+export async function saveBusinessKind(_prev: InviteState, formData: FormData): Promise<InviteState> {
+  const { supabase, team, role } = await requireTeam();
+  if (role !== "owner") return { error: "Only the team owner can set the business type." };
+  const kind = String(formData.get("business_kind") ?? "").trim().slice(0, 80);
+  const { error } = await supabase.from("teams").update({ business_kind: kind || null }).eq("id", team.id);
+  if (error) {
+    if (/business_kind/i.test(error.message)) return { error: "Apply the knowledge migration before saving a business type." };
+    return { error: error.message };
+  }
+  revalidatePath("/team");
+  return { message: kind ? `Saved “${kind}”. Suggested contact details use this.` : "Cleared the business type." };
+}
+
 export async function inviteMember(_prev: InviteState, formData: FormData): Promise<InviteState> {
   const { supabase, user, team, role } = await requireTeam();
   if (role !== "owner") return { error: "Only the team owner can invite people." };

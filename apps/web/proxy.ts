@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/robots.txt"];
+const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/privacy", "/robots.txt"];
 
 // Refreshes the Supabase session cookie and redirects signed-out users to /login.
 export async function proxy(request: NextRequest) {
@@ -28,9 +28,12 @@ export async function proxy(request: NextRequest) {
     },
   );
 
+  // Read the session from the cookie. The page calls getUser(), which is the
+  // check against Supabase, so this gate does not add that round trip.
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    data: { session },
+  } = await supabase.auth.getSession();
+  const user = session?.user;
 
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(p + "/"));

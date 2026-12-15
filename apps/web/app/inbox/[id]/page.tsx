@@ -191,7 +191,7 @@ export default async function ThreadPage(props: PageProps<"/inbox/[id]">) {
                     Template{item.templateName ? ` · ${item.templateName}` : ""}
                   </p>
                 )}
-                <MessageBody item={item} />
+                <MessageBody item={item} contactId={contact.id} />
                 <p
                   className={`mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] ${
                     item.direction === "outbound" ? "text-emerald-100/85" : "text-zinc-400 dark:text-zinc-500"
@@ -272,13 +272,14 @@ async function loadMessages(
   return null;
 }
 
-function MessageBody({ item }: { item: Extract<TimelineItem, { kind: "message" }> }) {
+function MessageBody({ item, contactId }: { item: Extract<TimelineItem, { kind: "message" }>; contactId: string }) {
   const text = item.mediaId ? caption(item.body, item.mediaKind) : item.body;
   return (
     <div className="flex flex-col gap-2">
       {item.mediaId && (
         <MessageMedia
           messageId={item.id}
+          contactId={contactId}
           kind={item.mediaKind}
           filename={item.mediaFilename}
           outbound={item.direction === "outbound"}

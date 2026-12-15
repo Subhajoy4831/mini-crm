@@ -2,7 +2,7 @@
 
 As of 14 December 2026. This describes what the product does today. Anything listed at the end is not built yet.
 
-Mini CRM is a shared workspace for a small team (about 2–5 people). People sign in, belong to one team, and work leads that arrive on WhatsApp. The app has a home work list, a contact list, a shared inbox that can send replies, follow-up reminders, quick replies, and three inbox assists: a reply draft, a handoff summary, and a suggested follow-up.
+Mini CRM is a shared workspace for a small team (about 2–5 people). People sign in, belong to one team, and work leads that arrive on WhatsApp. The app has a home work list, a contact list, a shared inbox that can send replies, follow-up reminders, quick replies, and a Knowledge page of the team's documents. On an open chat the assists are a reply draft, a handoff summary, a suggested follow-up, a reading of a customer file, a suggested stage and tag, and a matching quick reply. Home also walks today's work one person at a time.
 
 ## Sign in
 
@@ -31,6 +31,8 @@ Owners manage this on **Team**.
 
 Only the owner can invite, revoke an invite, or remove a member. Members can open the team page and see the lists.
 
+The owner can save a short business type, up to 80 characters, such as real estate or weekend coaching. It is used when a customer file suggests contact details. It does not change the stages. The field appears after `20261214220000_knowledge.sql` is applied.
+
 ## Home
 
 **Home** is a work list for the day, not a blank landing page.
@@ -53,6 +55,7 @@ Each row shows name (or "Unnamed"), phone with a leading `+`, stage, assignee em
 - Phone numbers are stored as digits with the country code and no `+` (for example `919876543210`), the same shape WhatsApp uses. The number must be 8–15 digits. A leading `00` is stripped.
 - A phone number can appear only once per team. Adding or changing to a duplicate shows an error.
 - On the contact page, edit the name and phone, or delete the contact.
+- **Import from photo or file** sits next to Import CSV. It accepts up to 20 photos of a register or of visiting cards, or one PDF, spreadsheet, or WhatsApp chat export (`.txt` or `.zip`). A review table is shown first. Unsure values are amber. A row with no usable phone is red and is skipped until the phone is fixed. A 10-digit number is stored with 91, and the row says +91 was assumed. A number already on the team, or repeated in the import, is marked "Already in contacts" and is not changed. Importing adds only the new contacts, tags them `import-register`, `import-cards`, `import-sheet`, or `import-whatsapp`, and records the import in history. A chat export becomes one contact, with the chat and a short summary saved as notes. Nobody is messaged. An unfinished import is discarded from the review screen, or removed after 7 days.
 
 ### Stages
 
@@ -88,7 +91,7 @@ An optional short note can be added. **Skip** saves the stage and the history sa
 
 The list can be narrowed by any combination of:
 
-- Name or phone (search ignores punctuation that would break the query; a search that contains digits also matches the phone)
+- Name or phone (search ignores punctuation that would break the query; a search that contains digits also matches the phone). It also matches the text of a note, and the label or value of a detail saved from a document.
 - Stage
 - Assignee, including "Unassigned"
 - A single tag
@@ -101,6 +104,10 @@ A clear link resets the filters. If nothing matches, the page says so.
 - **Import CSV** reads those same columns. `name` can be blank. `phone` is required and uses the same country-code check as adding one contact. `stage` accepts `new`, `in_talks`, `won`, `lost`, or the labels New, In Talks, Won, and Lost. `assignee` must be a teammate's email. Tags are split on `;` or `|`. `reason` and `note` are optional, and a reason is kept only when the stage is Won or Lost.
 - A number already on the team, or repeated in the file, is not changed. Up to 500 contacts per file, and the file must be 1 MB or smaller. Anyone on the team can import or export. Import does not message anyone.
 
+### Details
+
+Details accepted from a customer file are listed on the contact: the label, the value, the file name, the page, and the quoted words. The page says when none have been saved. This needs `20261214240000_contact_details.sql`.
+
 ### Notes
 
 - Any team member can write a note on a contact.
@@ -110,7 +117,7 @@ A clear link resets the filters. If nothing matches, the page says so.
 
 ### History
 
-Every contact change is kept: the contact was added by hand, imported, or created from WhatsApp, the stage changed, the owner changed, or a tag was added or removed. Each line says who did it and how: by hand, by accepting an AI suggestion, from a spreadsheet, or automatically from WhatsApp. Example: "riya@example.com moved this to In Talks · suggested by AI · Dec 14, 2:14 PM".
+Every contact change is kept: the contact was added by hand, imported, or created from WhatsApp, the stage changed, the owner changed, a tag was added or removed, or a detail was saved from a file. Each line says who did it and how: by hand, by accepting an AI suggestion, from a document, from a photo of a register, from visiting cards, from a WhatsApp chat, from a spreadsheet, or automatically from WhatsApp. Example: "riya@example.com moved this to In Talks · suggested by AI · Dec 14, 2:14 PM". A saved detail reads like "saved Budget from document: quote.pdf".
 
 The lines are on the contact page, and in the chat in time order with messages and notes. **Show changes** in the chat can hide them. Nobody can edit or delete a history line. This needs `20261214200000_contact_history.sql`. A pipeline board is not built; it would use these stage lines for time in each stage.
 
@@ -184,18 +191,36 @@ Row-level security is on for every table. A signed-in user only sees rows for a 
 - Messages and WhatsApp account rows are read-only for users. The API writes them with the service-role key: the webhook for inbound messages, `POST /messages/send` for outbound ones, and `POST /whatsapp/connect` for a number the owner links. `whatsapp_secrets` has no policies for signed-in users.
 - Any member can add a note. Only the author can delete it, and a note cannot be moved to another contact or team.
 - Any member can create and complete reminders for their team. The app checks that the contact and the assignee belong to that team.
-- The app only lets the owner add or delete quick replies.
+- The app only lets the owner add or delete quick replies, upload or delete knowledge documents, and add a suggested question as a quick reply.
+- Contact details are written by the database function that also writes the history line. Members can read them.
 - Creating a team, listing your pending invites, accepting an invite, and listing members with their emails are database functions available to the signed-in user.
 - Storing an incoming WhatsApp message is a database function only the API may call.
+
+## Knowledge
+
+**Knowledge** is a page of documents the team can quote. The owner adds and removes them. Everyone on the team can open the page and ask a question.
+
+- A file can be a PDF, a Word file (.docx), a photo, or plain text, up to 10 MB. A team can keep 50 current documents.
+- Each row shows the name, who uploaded it, the date, the number of pages, and a status: Reading…, Ready, or Couldn't read. An optional **valid until** date can be set.
+- Replacing a document keeps the earlier file under Earlier versions. Answers and drafts use the newest version.
+- Quick replies are included when someone asks or drafts. They are not copied into the document list.
+- **Ask the knowledge base** answers from those documents. The answer shows the file name and page. Opening it marks the words it used. If the documents do not cover the question, the answer is a visible blank such as `[EMI options: not in your documents]`.
+- **Draft reply** uses the same documents. A fact it used sits under the draft as a chip, for example `Fees 2026.pdf · p.1`. A fact from a document past its valid-until date is still used, and the chip says it is from an expired document.
+- After a document is read, the owner can add up to 10 questions and answers as quick replies. Each one can be edited, added, or skipped. Nothing is saved as a quick reply until they add it.
+- Questions a draft could not answer are counted for the last 7 days, on Knowledge and on the owner's home.
+- An expired document is named on Knowledge and on the owner's home, with a link to upload a replacement.
+- Uploaded files are sent to OpenAI to be read. They are kept until the team deletes them. The same account is on `/privacy`.
+
+This needs `20261214220000_knowledge.sql`.
 
 ## AI assists
 
 These run from the inbox for the open contact. Each one reads that contact's messages and notes, and only after the API has checked the caller is on the team. Nothing is sent to the customer, and nothing is saved, until the person uses the result.
 
-- **Draft reply** fills the composer. The person edits it and sends it themselves.
+- **Draft reply** fills the composer. When the team's documents cover a fact, a chip under the draft names the file and page. A missing fact stays as a visible blank. The person edits the draft and sends it themselves.
 - **Summarize** shows a few sentences: what the customer wants, what was already promised, and what is still open. It stays on the screen until they save it as a note.
 - **Suggest follow-up** proposes one reminder when the thread mentions a time to continue. Accepting it creates a normal reminder assigned to the person who clicked. Dismissing it saves nothing.
-- **Read** sits on a photo, sticker, voice note, or file. A photo is described, a voice note is transcribed, and a document is summarized. The text stays on the screen. A video is played in the thread and is not read. Files over 8 MB are left for download.
+- **Read** sits on a photo, sticker, voice note, or file. It summarizes the file and can suggest contact details, one tag, one stage, and one follow-up. Each is saved only when it is accepted. The summary and the accepted details are also saved as a note, so contact search can find them. The person can change the classification between an ID, a medical document, and a business document. Business fields follow the label the owner saved on Team. An ID document says it looks like an ID and only offers "ID received" with the date. No number from it is shown or saved. A medical document is marked "Not medical advice", suggests no fields, and is left out of Draft reply. A video is played in the thread and is not read. Files over 8 MB are left for download. Accepted details show on the contact under **Details**, and the history line says they came from the file. This needs `20261214240000_contact_details.sql`.
 - **Suggest stage** proposes one stage change and one tag. Apply stage and Add tag write the usual contact fields. Won or Lost still asks why. Dismissing saves nothing. The history line says it was suggested by AI.
 - **Match a quick reply** offers one saved template when it fits the latest message. Insert puts that saved text in the composer.
 - **Start here** on home walks today's due follow-ups, waiting chats, unassigned leads, and quiet In Talks contacts one person at a time. It says who, why, and the next click. The same note sits on that chat until you reply, save the reminder, take the lead, or skip. Nothing is sent until you send it. The reminder and the owner are saved only when you accept them.

@@ -31,7 +31,7 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
   const { id } = await props.params;
   const { supabase, user, team, role } = await requireTeam();
 
-  const [{ data: contact }, { data: notes }, { data: reminders }, { data: membersData }, eventResult] = await Promise.all([
+  const [{ data: contact }, { data: notes }, detailResult, { data: reminders }, { data: membersData }, eventResult] = await Promise.all([
     supabase
       .from("contacts")
       .select("id, name, phone, stage, assignee_id, tags, created_at")
@@ -43,6 +43,11 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
       .select("id, body, author_id, created_at")
       .eq("contact_id", id)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("contact_details")
+      .select("id, label, value, file_name, page, quote")
+      .eq("contact_id", id)
+      .order("created_at", { ascending: true }),
     supabase
       .from("reminders")
       .select("id, due_at, note")
@@ -61,6 +66,7 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
   const members = (membersData ?? []) as Member[];
   const emailOf = (uid: string | null) => members.find((m) => m.user_id === uid)?.email ?? "Former member";
   const events = eventResult.error ? [] : ((eventResult.data ?? []) as ContactEvent[]);
+  const details = detailResult.error ? [] : (detailResult.data ?? []);
   const displayName = contact.name || `+${contact.phone}`;
   const now = new Date().getTime();
 
@@ -157,6 +163,29 @@ export default async function ContactPage(props: PageProps<"/contacts/[id]">) {
             <div className="border-t border-zinc-100 pt-4 dark:border-zinc-800/80">
               <ReminderForm contactId={contact.id} members={members} currentUserId={user.id} />
             </div>
+          </section>
+
+          <section className={`${cardClass} p-5`}>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Details</h2>
+            {details.length ? (
+              <dl className="mt-3 flex flex-col gap-2">
+                {details.map((detail) => (
+                  <div key={detail.id}>
+                    <dt className="text-xs font-medium text-zinc-500">{detail.label}</dt>
+                    <dd className="text-sm text-zinc-800 dark:text-zinc-200">
+                      {detail.value}
+                      <span className="mt-0.5 block text-xs text-zinc-500">
+                        {detail.file_name}
+                        {detail.page ? ` · p.${detail.page}` : ""}
+                        {detail.quote ? ` · ${detail.quote}` : ""}
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-zinc-500">No details saved from a document yet.</p>
+            )}
           </section>
 
           <section className={`${cardClass} flex flex-col gap-4 p-5`}>

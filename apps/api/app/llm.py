@@ -9,12 +9,12 @@ from app.env import env
 logger = logging.getLogger("uvicorn.error")
 
 
-def complete_json(system: str, user: str) -> dict:
+def complete_json(system: str, user: str, timeout: float = 60) -> dict:
     """Ask the model for one JSON object. Raises HTTPException on failure."""
-    return complete_json_content(system, user)
+    return complete_json_content(system, user, timeout)
 
 
-def complete_json_content(system: str, content: str | list) -> dict:
+def complete_json_content(system: str, content: str | list, timeout: float = 60) -> dict:
     """Same as complete_json, but the user message may include an image or a file."""
     if not env.openai_api_key:
         raise HTTPException(status_code=400, detail="OPENAI_API_KEY is not set")
@@ -32,7 +32,7 @@ def complete_json_content(system: str, content: str | list) -> dict:
                     {"role": "user", "content": content},
                 ],
             },
-            timeout=60,
+            timeout=timeout,
         )
     except httpx.HTTPError as err:
         logger.error("openai request failed: %s", err)

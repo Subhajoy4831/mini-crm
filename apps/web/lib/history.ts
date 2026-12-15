@@ -67,10 +67,12 @@ export function historySentence(
     event.source === "ai"
       ? "suggested by AI"
       : event.source === "import"
-        ? "from a spreadsheet"
+        ? importHow(event.tag)
         : event.source === "hand"
           ? "by hand"
-          : null;
+          : event.source === "document"
+            ? null
+            : null;
   const reason = event.kind === "stage" || event.kind === "imported" ? outcomeOf(event) : null;
   return [event.source === "whatsapp" ? action : `${who} ${action}`, how, reason, when].filter(Boolean).join(" · ");
 }
@@ -86,7 +88,15 @@ function actionOf(event: ContactEvent, assigneeEmail: string | null): string {
   }
   if (event.kind === "tag_added") return `added the tag ${event.tag ?? ""}`.trim();
   if (event.kind === "tag_removed") return `removed the tag ${event.tag ?? ""}`.trim();
+  if (event.kind === "detail") return `saved ${event.tag || "a detail"} from document: ${event.reason_note || "a file"}`;
   return "updated this contact";
+}
+
+function importHow(tag: string | null): string {
+  if (tag === "import-register") return "from a photo of a register";
+  if (tag === "import-cards") return "from visiting cards";
+  if (tag === "import-whatsapp") return "from a WhatsApp chat";
+  return "from a spreadsheet";
 }
 
 function outcomeOf(event: ContactEvent): string | null {

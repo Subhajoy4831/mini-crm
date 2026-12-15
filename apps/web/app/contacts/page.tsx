@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { requireTeam } from "@/lib/team";
 import { AppShell } from "@/components/app-shell";
 import { ContactsIcon, InboxIcon, SearchIcon } from "@/components/icons";
@@ -12,6 +13,8 @@ import {
 import { STAGES, isStage, stageLabel, type Member } from "@/lib/contacts";
 import { StageField } from "./stage-field";
 import { ImportContacts, NewContactForm } from "./components";
+import { PhotoImport } from "./photo-import";
+import { sweepOldImports } from "@/lib/sweep-imports";
 
 export const instant = false;
 
@@ -26,6 +29,7 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
   const shown = Number.isFinite(requested) ? Math.min(Math.max(Math.floor(requested), 50), 10000) : 50;
 
   const { supabase, user, team, role } = await requireTeam();
+  after(() => sweepOldImports(supabase, team.id));
 
   let query = supabase
     .from("contacts")
@@ -35,23 +39,24 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
     .order("created_at", { ascending: false })
     .range(0, shown - 1);
 
-  if (q) {
-    // Strip characters that have meaning in PostgREST's or() filter syntax.
-    const safe = q.replace(/[,()%*\\]/g, " ").trim();
+  const membersPromise = supabase.rpc("team_members_with_email", { t: team.id });
+  // Strip characters that have meaning in PostgREST's or() filter syntax.
+  const safe = q.replace(/[,()%*\\]/g, " ").trim();
+
+  if (q && safe) {
+    const [extra] = await Promise.all([matchingContactIds(supabase, team.id, safe), membersPromise]);
     const digits = safe.replace(/\D/g, "");
+    const idFilter = extra.length ? `,id.in.(${extra.join(",")})` : "";
     query = digits
-      ? query.or(`name.ilike.%${safe}%,phone.ilike.%${digits}%`)
-      : query.ilike("name", `%${safe}%`);
+      ? query.or(`name.ilike.%${safe}%,phone.ilike.%${digits}%${idFilter}`)
+      : query.or(`name.ilike.%${safe}%${idFilter}`);
   }
   if (isStage(stage)) query = query.eq("stage", stage);
   if (assignee === "none") query = query.is("assignee_id", null);
   else if (assignee) query = query.eq("assignee_id", assignee);
   if (tag) query = query.contains("tags", [tag]);
 
-  const [{ data: contacts, error, count }, { data: membersData }] = await Promise.all([
-    query,
-    supabase.rpc("team_members_with_email", { t: team.id }),
-  ]);
+  const [{ data: contacts, error, count }, { data: membersData }] = await Promise.all([query, membersPromise]);
   const members = (membersData ?? []) as Member[];
   const emailOf = (id: string | null) => members.find((m) => m.user_id === id)?.email;
   const filtered = Boolean(q || stage || assignee || tag);
@@ -84,6 +89,7 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
         <NewContactForm />
         <div className="mt-3">
           <ImportContacts />
+          <PhotoImport members={members} />
         </div>
       </section>
 
@@ -236,6 +242,22 @@ export default async function ContactsPage(props: PageProps<"/contacts">) {
       )}
     </AppShell>
   );
+}
+
+async function matchingContactIds(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  teamId: string,
+  safe: string,
+): Promise<string[]> {
+  const pattern = `%${safe}%`;
+  const [notes, details] = await Promise.all([
+    supabase.from("notes").select("contact_id").eq("team_id", teamId).ilike("body", pattern).limit(100),
+    supabase.from("contact_details").select("contact_id").eq("team_id", teamId).or(`label.ilike.${pattern},value.ilike.${pattern}`).limit(100),
+  ]);
+  const ids = new Set<string>();
+  if (!notes.error) for (const row of notes.data ?? []) ids.add(String(row.contact_id));
+  if (!details.error) for (const row of details.data ?? []) ids.add(String(row.contact_id));
+  return [...ids];
 }
 
 function contactsHref(args: { q: string; stage: string; assignee: string; tag: string; shown: number }) {

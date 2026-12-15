@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { requireTeam } from "@/lib/team";
 import { AppShell } from "@/components/app-shell";
 import { CheckIcon, ClockIcon, ContactsIcon, InboxIcon } from "@/components/icons";
@@ -20,6 +21,7 @@ type ContactRow = {
   last_message_at: string | null;
   created_at: string;
   last_inbound_at: string | null;
+  last_message_direction: "inbound" | "outbound" | null;
   windowKnown: boolean;
 };
 
@@ -42,14 +44,8 @@ export default async function Home() {
   const endOfToday = new Date();
   endOfToday.setHours(23, 59, 59, 999);
 
-  const [{ data: contactData }, { data: messageData }, { data: reminderData }] = await Promise.all([
+  const [{ data: contactData, previewKnown }, { data: reminderData }] = await Promise.all([
     loadHomeContacts(supabase, team.id),
-    supabase
-      .from("messages")
-      .select("contact_id, direction, created_at")
-      .eq("team_id", team.id)
-      .order("created_at", { ascending: false })
-      .limit(300),
     supabase
       .from("reminders")
       .select("id, contact_id, due_at, note")
@@ -60,12 +56,9 @@ export default async function Home() {
       .limit(20),
   ]);
 
-  const contacts = (contactData ?? []) as ContactRow[];
+  const contacts = contactData;
   const byId = new Map(contacts.map((contact) => [contact.id, contact]));
-  const latest = new Map<string, MessageRow>();
-  for (const message of (messageData ?? []) as MessageRow[]) {
-    if (!latest.has(message.contact_id)) latest.set(message.contact_id, message);
-  }
+  const latest = previewKnown ? null : await loadLatestDirections(supabase, team.id);
 
   const label = (contact: ContactRow | undefined, fallbackId?: string) =>
     contact?.name || (contact ? `+${contact.phone}` : fallbackId ?? "Contact");
@@ -74,11 +67,16 @@ export default async function Home() {
     .filter((contact) => contact.stage === "new" && !contact.assignee_id)
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-  const allWaiting = [...latest.entries()]
-    .filter(([, message]) => message.direction === "inbound")
-    .map(([id, message]) => ({ contact: byId.get(id), at: message.created_at, id }))
-    .filter((item) => item.contact)
-    .sort((a, b) => b.at.localeCompare(a.at));
+  const allWaiting = previewKnown
+    ? contacts
+        .filter((contact) => contact.last_message_direction === "inbound")
+        .map((contact) => ({ contact, at: contact.last_message_at ?? contact.created_at, id: contact.id }))
+        .sort((a, b) => b.at.localeCompare(a.at))
+    : [...(latest ?? new Map<string, MessageRow>()).entries()]
+        .filter(([, message]) => message.direction === "inbound")
+        .map(([id, message]) => ({ contact: byId.get(id), at: message.created_at, id }))
+        .filter((item) => item.contact)
+        .sort((a, b) => b.at.localeCompare(a.at));
 
   const allQuiet = contacts.filter((contact) => {
     if (contact.stage !== "in_talks") return false;
@@ -148,6 +146,12 @@ export default async function Home() {
       <DayAgent
         closedIds={contacts.filter((contact) => contact.windowKnown && !replyWindow(contact.last_inbound_at).open).map((contact) => contact.id)}
       />
+
+      {role === "owner" && (
+        <Suspense fallback={null}>
+          <OwnerKnowledgeNotices supabase={supabase} teamId={team.id} />
+        </Suspense>
+      )}
 
       {/* Action Queues */}
       <div className="grid gap-5 lg:grid-cols-2">
@@ -423,11 +427,45 @@ function followUpHref(contact: ContactRow | undefined, contactId: string): strin
   return windowClosed(contact) ? `/inbox/${contactId}?template=1` : `/contacts/${contactId}`;
 }
 
+async function loadLatestDirections(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  teamId: string,
+) {
+  const { data } = await supabase
+    .from("messages")
+    .select("contact_id, direction, created_at")
+    .eq("team_id", teamId)
+    .order("created_at", { ascending: false })
+    .limit(300);
+  const latest = new Map<string, MessageRow>();
+  for (const message of (data ?? []) as MessageRow[]) {
+    if (!latest.has(message.contact_id)) latest.set(message.contact_id, message);
+  }
+  return latest;
+}
+
 async function loadHomeContacts(
   supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
   teamId: string,
-): Promise<{ data: ContactRow[] | null }> {
+): Promise<{ data: ContactRow[]; previewKnown: boolean }> {
   const columns = "id, name, phone, stage, assignee_id, last_message_at, created_at";
+  const withDirection = await supabase
+    .from("contacts")
+    .select(`${columns}, last_inbound_at, last_message_direction`)
+    .eq("team_id", teamId)
+    .limit(200);
+  if (!withDirection.error) {
+    return {
+      previewKnown: true,
+      data: ((withDirection.data ?? []) as Omit<ContactRow, "windowKnown">[]).map((row) => ({
+        ...row,
+        last_message_direction: row.last_message_direction ?? null,
+        windowKnown: true,
+      })),
+    };
+  }
+  if (!/last_message_direction/i.test(withDirection.error.message)) return { data: [], previewKnown: false };
+
   const full = await supabase
     .from("contacts")
     .select(`${columns}, last_inbound_at`)
@@ -435,18 +473,84 @@ async function loadHomeContacts(
     .limit(200);
   if (!full.error) {
     return {
-      data: ((full.data ?? []) as Omit<ContactRow, "windowKnown">[]).map((row) => ({ ...row, windowKnown: true })),
+      previewKnown: false,
+      data: ((full.data ?? []) as Omit<ContactRow, "windowKnown" | "last_message_direction">[]).map((row) => ({
+        ...row,
+        last_message_direction: null,
+        windowKnown: true,
+      })),
     };
   }
-  if (!/last_inbound_at/i.test(full.error.message)) return { data: [] };
+  if (!/last_inbound_at/i.test(full.error.message)) return { data: [], previewKnown: false };
   const plain = await supabase.from("contacts").select(columns).eq("team_id", teamId).limit(200);
   return {
-    data: ((plain.data ?? []) as Omit<ContactRow, "last_inbound_at" | "windowKnown">[]).map((row) => ({
-      ...row,
-      last_inbound_at: null,
-      windowKnown: false,
-    })),
+    previewKnown: false,
+    data: ((plain.data ?? []) as Omit<ContactRow, "last_inbound_at" | "last_message_direction" | "windowKnown">[]).map(
+      (row) => ({
+        ...row,
+        last_inbound_at: null,
+        last_message_direction: null,
+        windowKnown: false,
+      }),
+    ),
   };
+}
+
+async function OwnerKnowledgeNotices({
+  supabase,
+  teamId,
+}: {
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"];
+  teamId: string;
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const weekAgo = new Date();
+  weekAgo.setDate(weekAgo.getDate() - 7);
+  const since = weekAgo.toISOString();
+  const [documents, gaps] = await Promise.all([
+    supabase
+      .from("knowledge_documents")
+      .select("name, valid_until")
+      .eq("team_id", teamId)
+      .eq("is_current", true)
+      .not("valid_until", "is", null)
+      .lt("valid_until", today),
+    supabase.from("knowledge_gaps").select("topic").eq("team_id", teamId).gte("created_at", since),
+  ]);
+  if (documents.error) return null;
+  const expired = (documents.data ?? []) as { name: string; valid_until: string }[];
+  const counts = new Map<string, { topic: string; count: number }>();
+  for (const gap of (gaps.data ?? []) as { topic: string }[]) {
+    const key = gap.topic.toLowerCase();
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else counts.set(key, { topic: gap.topic, count: 1 });
+  }
+  const topics = [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 5);
+  if (expired.length === 0 && topics.length === 0) return null;
+  return (
+    <section className={`${cardClass} flex flex-col gap-2 p-5 text-sm`}>
+      {expired.map((document) => (
+        <p key={document.name} className="text-amber-800 dark:text-amber-300">
+          {document.name} expired on {formatNoticeDay(document.valid_until)}.{" "}
+          <Link href="/knowledge" className="font-medium underline">
+            Upload the new one?
+          </Link>
+        </p>
+      ))}
+      {topics.map((topic) => (
+        <p key={topic.topic} className="text-zinc-600 dark:text-zinc-300">
+          {topic.topic} asked {topic.count} {topic.count === 1 ? "time" : "times"}, not in your documents
+        </p>
+      ))}
+    </section>
+  );
+}
+
+function formatNoticeDay(value: string): string {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
 function Empty({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {

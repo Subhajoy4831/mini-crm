@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { BrandIcon } from "@/components/icons";
@@ -78,6 +79,13 @@ export default async function OnboardingPage() {
             />
             <button className={`${primaryButtonClass} w-full`}>Create team</button>
           </form>
+          <p className="text-sm text-zinc-500">
+            Have leads in a register, on visiting cards or in a spreadsheet?{" "}
+            <Link href="/contacts" className="font-medium text-emerald-700 hover:underline dark:text-emerald-300">
+              Bring them in
+            </Link>{" "}
+            from Contacts after the team exists.
+          </p>
         </section>
       </div>
     </main>

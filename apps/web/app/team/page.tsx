@@ -2,6 +2,7 @@ import { requireTeam } from "@/lib/team";
 import { AppShell } from "@/components/app-shell";
 import { Avatar, cardClass } from "@/components/ui";
 import { removeMember, revokeInvite } from "./actions";
+import { BusinessKindForm } from "./business-kind";
 import { ConnectWhatsapp } from "./connect-whatsapp";
 import { InviteForm } from "./invite-form";
 import { SyncTemplates } from "./sync-templates";
@@ -29,7 +30,15 @@ export default async function TeamPage() {
   const { supabase, user, team, role } = await requireTeam();
   const isOwner = role === "owner";
 
-  const [{ data: members }, { data: invites }, account, templateList] = await Promise.all([
+  const setupPromise: Promise<Setup> = isOwner
+    ? supabase.auth.getSession().then(({ data: { session } }) =>
+        session
+          ? loadWhatsappSetup(session.access_token)
+          : { configured: false, appId: "", configId: "", note: "Sign in again to connect a number." },
+      )
+    : Promise.resolve({ configured: false, appId: "", configId: "" });
+
+  const [{ data: members }, { data: invites }, account, templateList, setup, businessKind] = await Promise.all([
     supabase.rpc("team_members_with_email", { t: team.id }),
     supabase
       .from("invites")
@@ -39,17 +48,9 @@ export default async function TeamPage() {
       .order("created_at"),
     loadAccount(supabase, team.id),
     loadTemplates(supabase, team.id),
+    setupPromise,
+    loadBusinessKind(supabase, team.id),
   ]);
-
-  let setup: Setup = { configured: false, appId: "", configId: "" };
-  if (isOwner) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    setup = session
-      ? await loadWhatsappSetup(session.access_token)
-      : { configured: false, appId: "", configId: "", note: "Sign in again to connect a number." };
-  }
 
   const memberList = (members ?? []) as Member[];
 
@@ -64,6 +65,15 @@ export default async function TeamPage() {
       </div>
 
       <div className="grid max-w-3xl gap-6">
+        {businessKind.ready && isOwner && (
+          <section className={`${cardClass} p-5`}>
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Business type</h2>
+            <p className="mt-1 mb-3 text-sm text-zinc-500">
+              Used when a customer file suggests contact details. It does not change the stages.
+            </p>
+            <BusinessKindForm initial={businessKind.value} />
+          </section>
+        )}
         <section className={`${cardClass} p-5`}>
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">WhatsApp number</h2>
           <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">{numberLabel(account)}</p>
@@ -315,4 +325,14 @@ async function loadWhatsappSetup(accessToken: string): Promise<Setup> {
       note: "The API is not running, so connecting a number from here is unavailable.",
     };
   }
+}
+
+async function loadBusinessKind(
+  supabase: Awaited<ReturnType<typeof requireTeam>>["supabase"],
+  teamId: string,
+): Promise<{ ready: boolean; value: string }> {
+  const result = await supabase.from("teams").select("business_kind").eq("id", teamId).maybeSingle();
+  if (result.error) return { ready: false, value: "" };
+  const value = result.data && typeof result.data.business_kind === "string" ? result.data.business_kind : "";
+  return { ready: true, value };
 }

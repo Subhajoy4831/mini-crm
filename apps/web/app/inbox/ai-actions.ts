@@ -1,12 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { readCitation, type Citation } from "@/lib/citation";
 import { changeContact, cleanOutcome } from "@/lib/contact-change";
 import { isStage, normalizeTag } from "@/lib/contacts";
 import { requireTeam } from "@/lib/team";
 import { refreshContact } from "@/lib/refresh";
 
-export type DraftResult = { draft?: string; error?: string };
+export type DraftResult = { draft?: string; citations?: Citation[]; error?: string };
 export type SummaryResult = { summary?: string; error?: string };
 export type FollowUpSuggestion = { due_at: string; note: string };
 export type FollowUpResult = { suggestion?: FollowUpSuggestion | null; error?: string };
@@ -14,7 +15,17 @@ export type StageSuggestion = { stage: string | null; tag: string | null; reason
 export type StageResult = { suggestion?: StageSuggestion | null; error?: string };
 export type QuickReplyMatch = { id: string; title: string; reason: string };
 export type QuickReplyResult = { template?: QuickReplyMatch | null; error?: string };
-export type ReadingResult = { reading?: string; error?: string };
+export type ReadingField = { label: string; value: string; quote: string; page: number; unsure: boolean };
+export type ReadingResult = {
+  reading?: string;
+  classification?: "id" | "medical" | "business";
+  fileName?: string;
+  fields?: ReadingField[];
+  stage?: string | null;
+  tag?: string | null;
+  followUp?: FollowUpSuggestion | null;
+  error?: string;
+};
 export type DayAction = "reply" | "remind" | "assign";
 export type DayItem = {
   contact_id: string;
@@ -29,7 +40,11 @@ export type DayResult = { items?: DayItem[]; error?: string };
 export async function draftReply(contactId: string): Promise<DraftResult> {
   const data = await postAi("/ai/draft", contactId);
   if (data.error) return { error: data.error };
-  return typeof data.draft === "string" ? { draft: data.draft } : { error: "Could not draft a reply." };
+  if (typeof data.draft !== "string") return { error: "Could not draft a reply." };
+  const citations = Array.isArray(data.citations)
+    ? data.citations.map(readCitation).filter((item): item is Citation => item !== null)
+    : [];
+  return { draft: data.draft, citations };
 }
 
 export async function summarizeContact(contactId: string): Promise<SummaryResult> {
@@ -56,10 +71,40 @@ export async function suggestFollowUp(contactId: string): Promise<FollowUpResult
   return { error: "Could not read a follow-up suggestion." };
 }
 
-export async function readCustomerFile(messageId: string): Promise<ReadingResult> {
-  const data = await postAi("/ai/read-file", undefined, { message_id: messageId });
+export async function readCustomerFile(
+  messageId: string,
+  options?: { classification?: string; label?: string },
+): Promise<ReadingResult> {
+  const extra: Record<string, string> = { message_id: messageId };
+  if (options?.classification) extra.classification = options.classification;
+  if (options?.label) extra.label = options.label;
+  const data = await postAi("/ai/read-file", undefined, extra);
   if (data.error) return { error: data.error };
-  return typeof data.reading === "string" ? { reading: data.reading } : { error: "Could not read that file." };
+  if (typeof data.reading !== "string") return { error: "Could not read that file." };
+  const classification = data.classification === "id" || data.classification === "medical" ? data.classification : "business";
+  const fields = Array.isArray(data.fields) ? data.fields.flatMap(readField) : [];
+  const follow = data.follow_up;
+  let followUp: FollowUpSuggestion | null = null;
+  if (follow && typeof follow === "object" && "due_at" in follow && "note" in follow) {
+    const row = follow as { due_at?: unknown; note?: unknown };
+    if (typeof row.due_at === "string" && typeof row.note === "string") followUp = { due_at: row.due_at, note: row.note };
+  }
+  return {
+    reading: data.reading,
+    classification,
+    fileName: typeof data.file_name === "string" ? data.file_name : "file",
+    fields: classification === "business" ? fields : [],
+    stage: typeof data.stage === "string" ? data.stage : null,
+    tag: typeof data.tag === "string" ? data.tag : null,
+    followUp: classification === "business" ? followUp : null,
+  };
+}
+
+function readField(value: unknown): ReadingField[] {
+  if (!value || typeof value !== "object") return [];
+  const row = value as Record<string, unknown>;
+  if (typeof row.label !== "string" || typeof row.value !== "string" || typeof row.quote !== "string") return [];
+  return [{ label: row.label, value: row.value, quote: row.quote, page: typeof row.page === "number" ? row.page : 1, unsure: row.unsure === true }];
 }
 
 export async function suggestStage(contactId: string): Promise<StageResult> {
@@ -212,6 +257,53 @@ export async function acceptTag(contactId: string, raw: string): Promise<{ error
   if (!contact) return { error: "Contact not found." };
   const result = await changeContact(supabase, { contactId, kind: "tag_added", source: "ai", tag });
   if (result.error) return result;
+  refreshContact(contactId);
+  return {};
+}
+
+export async function acceptDocumentDetails(
+  contactId: string,
+  fileName: string,
+  summary: string,
+  fields: ReadingField[],
+  medical: boolean,
+): Promise<{ error?: string }> {
+  const { supabase, user, team } = await requireTeam();
+  const { data: contact } = await supabase.from("contacts").select("id").eq("id", contactId).eq("team_id", team.id).maybeSingle();
+  if (!contact) return { error: "Contact not found." };
+  const kept: ReadingField[] = [];
+  for (const field of fields) {
+    const label = field.label.trim().slice(0, 80);
+    const value = field.value.trim().slice(0, 200);
+    if (!label || !value || medical) continue;
+    const recorded = await supabase.rpc("record_contact_detail", {
+      p_contact_id: contactId,
+      p_label: label,
+      p_value: value,
+      p_file_name: fileName.slice(0, 120),
+      p_page: field.page,
+      p_quote: field.quote.slice(0, 400),
+    });
+    if (recorded.error) {
+      if (/record_contact_detail|contact_details|schema cache/i.test(recorded.error.message)) {
+        return { error: "Apply the contact details migration before saving these." };
+      }
+      return { error: recorded.error.message };
+    }
+    kept.push({ ...field, label, value });
+  }
+  const lines = kept.map((field) => `${field.label}: ${field.value}`);
+  const body = medical
+    ? `Not medical advice.\n${summary.trim()}`
+    : [`From document: ${fileName}`, summary.trim(), ...lines].filter(Boolean).join("\n");
+  if (!body.trim()) return { error: "Nothing to save." };
+  const note = await supabase.from("notes").insert({
+    team_id: team.id,
+    contact_id: contactId,
+    author_id: user.id,
+    body: body.slice(0, 4000),
+  });
+  if (note.error) return { error: note.error.message };
   refreshContact(contactId);
   return {};
 }

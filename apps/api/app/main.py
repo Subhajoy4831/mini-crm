@@ -7,6 +7,8 @@ from fastapi import FastAPI
 logger = logging.getLogger("uvicorn.error")
 
 from app.ai import router as ai_router
+from app.imports import router as imports_router
+from app.knowledge import router as knowledge_router
 from app.env import env
 from app.media import router as media_router
 from app.messages import router as messages_router
@@ -28,6 +30,8 @@ app.include_router(media_router)
 app.include_router(team_router)
 app.include_router(wa_templates_router)
 app.include_router(ai_router)
+app.include_router(knowledge_router)
+app.include_router(imports_router)
 
 
 @app.get("/")

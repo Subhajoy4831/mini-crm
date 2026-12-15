@@ -57,7 +57,7 @@ export const landing = {
     items: [
       {
         title: "One inbox for the business number.",
-        body: "Everyone sees every conversation. \"Needs reply\" keeps the chats where the customer spoke last. You answer in the browser; the message goes out from that number. A message you send shows Sent, then Delivered or Read, or Failed with the reason. New messages show up while the inbox is open. Photos, videos, voice notes, and files they send can be opened in the thread. A photo, voice note, or file can also be read as text on the screen. That reading is not stored. You can reply in text for 24 hours after they last wrote. After that, the chat asks for a template the owner synced from the Team page. Templates are created in WhatsApp Manager. You send one contact at a time.",
+        body: "Everyone sees every conversation. \"Needs reply\" keeps the chats where the customer spoke last. You answer in the browser; the message goes out from that number. A message you send shows Sent, then Delivered or Read, or Failed with the reason. New messages show up while the inbox is open. Photos, videos, voice notes, and files they send can be opened in the thread. A photo, voice note, or file can also be read on the screen. A suggested detail or note is saved only when you accept it. You can reply in text for 24 hours after they last wrote. After that, the chat asks for a template the owner synced from the Team page. Templates are created in WhatsApp Manager. You send one contact at a time.",
       },
       {
         title: "Home is the work, not a report.",
@@ -65,7 +65,7 @@ export const landing = {
       },
       {
         title: "A name next to every lead.",
-        body: "Assign a teammate, or leave it unassigned and filter those out. Stages are New, In Talks, Won, and Lost. Moving someone to Won or Lost asks why, and skipping leaves “No reason given”. The change stays on the contact and in the chat. Filter by stage, assignee, or tag. A suggestion can offer one stage change and one tag. It is applied only when you accept it, and Won or Lost still asks why. The list can be downloaded as a spreadsheet, including that reason. A sheet can add people by name and phone, and can set the stage, owner, and tags. A number already on the team is left as it is.",
+        body: "Assign a teammate, or leave it unassigned and filter those out. Stages are New, In Talks, Won, and Lost. Moving someone to Won or Lost asks why, and skipping leaves “No reason given”. The change stays on the contact and in the chat. Filter by stage, assignee, or tag. Search also finds a note or a detail saved from a document. A suggestion can offer one stage change and one tag. It is applied only when you accept it, and Won or Lost still asks why. The list can be downloaded as a spreadsheet, including that reason. A sheet can add people by name and phone, and can set the stage, owner, and tags. A photo of a register or of visiting cards, a messy spreadsheet, or a WhatsApp chat export can be reviewed and then added. A number already on the team is left as it is. Nothing is messaged.",
       },
       {
         title: "A note in the thread, not in a side chat.",
@@ -73,7 +73,7 @@ export const landing = {
       },
       {
         title: "A draft you can throw away.",
-        body: "On the open chat, draft a reply into the composer, read a short handoff summary, or accept a suggested reminder. The customer gets a message only when you send one.",
+        body: "On the open chat, draft a reply into the composer, read a short handoff summary, or accept a suggested reminder. On Knowledge, the owner uploads a price list or a policy. Anyone on the team can ask a question there, and the answer names the file and page. A draft that uses one of those documents shows the same. If the documents do not cover the question, the draft leaves a visible blank instead of guessing. A suggested reply from a document becomes a quick reply only when the owner adds it. The customer gets a message only when you send one.",
       },
       {
         title: "A reminder with a time, and a reply you can reuse.",
@@ -84,11 +84,11 @@ export const landing = {
   ai: {
     heading: "It drafts. You send.",
     intro:
-      "On the open chat, assists read that thread, its notes, and a file the customer sent. On the home list, a guide walks one person at a time and stays with you in the chat.",
+      "On the open chat, assists read that thread, its notes, a file the customer sent, and documents the team uploaded. On the home list, a guide walks one person at a time and stays with you in the chat.",
     items: [
       {
         title: "Draft a reply.",
-        body: "The text lands in the composer, in the customer's language. You edit it. You send it.",
+        body: "The text lands in the composer, in the customer's language. When it uses a fact from an uploaded document, the file and page sit under the draft. A question those documents do not cover stays as a visible blank. You edit it. You send it.",
       },
       {
         title: "Summarize for the next person.",
@@ -100,7 +100,7 @@ export const landing = {
       },
       {
         title: "Read a photo, voice note, or file.",
-        body: "A short description or transcript sits next to the file. It is not sent, and it is not stored. A video is played, not read.",
+        body: "A short description sits next to the file. You can mark it as an ID, a medical document, or a business document. It can suggest details for the contact, using the business type the owner set on Team, and each one is saved only when you accept it. Those details stay on the contact, with the file and page. An ID document offers no numbers, only a note that an ID was received. A medical document is marked not medical advice and is not used in a draft. A video is played, not read.",
       },
       {
         title: "Suggest a stage and a tag.",
@@ -115,7 +115,7 @@ export const landing = {
         body: "On the home list, one person at a time: who, why, and the next click. The same note sits on their chat until you reply, save the reminder, take the lead, or skip. Nothing is sent until you send it.",
       },
     ],
-    close: "Nothing is sent to the customer from these buttons. A note, reminder, stage, tag, or owner is saved only when you accept it.",
+    close: "Nothing is sent to the customer from these buttons. A note, a detail, a reminder, a stage, a tag, or an owner is saved only when you accept it.",
   },
   comparison: {
     heading: "Compared with what you use now.",
@@ -145,6 +145,10 @@ export const landing = {
         feature: "Images and documents",
         cells: ["Send and receive", "Send and receive", "Open what they send. Text replies."] as const,
       },
+      {
+        feature: "Answers from your own documents",
+        cells: ["No", "Usually an add-on", "Yes, with the file and page"] as const,
+      },
     ],
   },
   trust: {
@@ -155,7 +159,7 @@ export const landing = {
     items: [
       {
         title: "Owner and member.",
-        body: "The owner invites, removes members, and saves quick replies. Members work the same inbox and the same contacts.",
+        body: "The owner invites, removes members, saves quick replies, uploads documents, and sets a short business type. Members work the same inbox and the same contacts.",
       },
       {
         title: "Invite by the email they will sign up with.",
@@ -183,12 +187,17 @@ export const landing = {
       {
         question: "Does the AI message customers on its own?",
         answer:
-          "No. A draft sits in the composer until you send it. A summary is stored only if you save it as a note. A suggested follow-up, stage, tag, or owner is saved only after you accept it. Reading a file stays on the screen. The guide walks one person at a time and does not message anyone.",
+          "No. A draft sits in the composer until you send it. A summary, a detail from a document, a follow-up, a stage, a tag, a quick reply, or an owner is saved only after you accept it. The guide walks one person at a time and does not message anyone.",
       },
       {
         question: "Can I send images or documents?",
         answer:
           "You can open photos, videos, voice notes, and files a customer sends. You still send text. After 24 hours without a message from them, that text has to be a template Meta has approved.",
+      },
+      {
+        question: "What happens to a document we upload?",
+        answer:
+          "It is sent to OpenAI to be read. A file on Knowledge is kept until the team deletes it. An import that has not been finished is kept until it is discarded, or for 7 days. A reading of a file a customer sent is not kept unless someone accepts it as a note or as a contact detail. The privacy page says this too.",
       },
       {
         question: "Is my data separate from other businesses?",
@@ -247,4 +256,5 @@ export const landing = {
     reply: "Reply",
   },
   footer: "Early access. No price yet.",
+  privacy: "Privacy",
 };

@@ -198,9 +198,14 @@ export default function WelcomePage() {
             </span>
             {landing.footer}
           </p>
-          <Link href="/login" data-event="cta_sign_in_footer" className={`text-sm font-semibold text-g600 ${focusRing}`}>
-            {landing.signIn}
-          </Link>
+          <span className="flex items-center gap-4">
+            <Link href="/privacy" className={`text-sm font-semibold text-g600 ${focusRing}`}>
+              {landing.privacy}
+            </Link>
+            <Link href="/login" data-event="cta_sign_in_footer" className={`text-sm font-semibold text-g600 ${focusRing}`}>
+              {landing.signIn}
+            </Link>
+          </span>
         </div>
       </footer>
     </div>

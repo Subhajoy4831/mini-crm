@@ -10,21 +10,27 @@ export function LiveRefresh({ teamId }: { teamId: string }) {
 
   useEffect(() => {
     const supabase = createClient();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => router.refresh(), 400);
+    };
     const channel = supabase
       .channel(`team-${teamId}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages", filter: `team_id=eq.${teamId}` },
-        () => router.refresh(),
+        refresh,
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "contacts", filter: `team_id=eq.${teamId}` },
-        () => router.refresh(),
+        refresh,
       )
       .subscribe();
 
     return () => {
+      if (timer) clearTimeout(timer);
       void supabase.removeChannel(channel);
     };
   }, [router, teamId]);

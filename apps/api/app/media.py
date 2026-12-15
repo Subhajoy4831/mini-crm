@@ -85,14 +85,20 @@ def read_message_file(message_id: UUID, caller: str) -> dict:
     data = b"".join(chunks)
     if not data:
         raise HTTPException(status_code=502, detail="WhatsApp returned an empty file.")
-    return {"data": data, "mime": mime, "kind": kind, "filename": filename}
+    return {
+        "data": data,
+        "mime": mime,
+        "kind": kind,
+        "filename": filename,
+        "contact_id": message.get("contact_id"),
+    }
 
 
 def _message(message_id: UUID) -> dict:
     try:
         result = (
             supabase_admin.table("messages")
-            .select("id, team_id, media_id, media_kind, media_mime, media_filename")
+            .select("id, team_id, contact_id, media_id, media_kind, media_mime, media_filename")
             .eq("id", str(message_id))
             .limit(1)
             .execute()

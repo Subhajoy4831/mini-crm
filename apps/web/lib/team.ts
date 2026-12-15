@@ -1,8 +1,10 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 // Signed-in user plus their (first) team. Redirects when either is missing.
-export async function requireTeam() {
+// Cached so a layout and its page share one sign-in check per request.
+export const requireTeam = cache(async function requireTeam() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -24,4 +26,4 @@ export async function requireTeam() {
   };
 
   return { supabase, user, team, role: membership.role as "owner" | "member" };
-}
+});

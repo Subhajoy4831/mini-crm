@@ -123,12 +123,7 @@ def send_message(payload: SendMessage, authorization: str | None = Header(defaul
             status_code=500,
             detail="WhatsApp accepted the message but it was not saved. Do not send it again.",
         )
-    (
-        supabase_admin.table("contacts")
-        .update({"last_message_at": sent_at})
-        .eq("id", str(payload.contact_id))
-        .execute()
-    )
+    _touch_latest(str(payload.contact_id), sent_at, payload.body)
     if failure:
         raise HTTPException(status_code=502, detail={"message": failure, "saved": True})
     logger.info("sent whatsapp message %s for contact %s", wa_message_id, payload.contact_id)
@@ -184,12 +179,7 @@ def send_template(payload: SendTemplate, authorization: str | None = Header(defa
             status_code=500,
             detail="WhatsApp accepted the message but it was not saved. Do not send it again.",
         )
-    (
-        supabase_admin.table("contacts")
-        .update({"last_message_at": sent_at})
-        .eq("id", str(payload.contact_id))
-        .execute()
-    )
+    _touch_latest(str(payload.contact_id), sent_at, body)
     if failure:
         raise HTTPException(status_code=502, detail={"message": failure, "saved": True})
     logger.info("sent whatsapp template %s for contact %s", payload.name, payload.contact_id)
@@ -210,6 +200,24 @@ def _phone_number_id(team_id: str) -> str:
             detail="This team has no WhatsApp number linked yet.",
         )
     return result.data[0]["phone_number_id"]
+
+
+def _touch_latest(contact_id: str, sent_at: str, body: str) -> None:
+    """Remember the newest outbound line on the contact. Falls back if the preview columns are not migrated."""
+    preview = body.strip()[:160] or None
+    full = {
+        "last_message_at": sent_at,
+        "last_message_direction": "outbound",
+        "last_message_preview": preview,
+    }
+    try:
+        supabase_admin.table("contacts").update(full).eq("id", contact_id).execute()
+    except Exception as err:
+        text = str(err).lower()
+        if "last_message_direction" not in text and "last_message_preview" not in text:
+            raise
+        logger.warning("contact preview columns are not migrated yet; updating the timestamp only")
+        supabase_admin.table("contacts").update({"last_message_at": sent_at}).eq("id", contact_id).execute()
 
 
 def _insert_outbound(row: dict):

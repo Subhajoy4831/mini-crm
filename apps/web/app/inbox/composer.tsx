@@ -3,7 +3,9 @@
 import { useActionState, useRef, useState } from "react";
 import { useRegisterInsert } from "./insert-reply";
 import { BoltIcon, SendIcon, SparklesIcon } from "@/components/icons";
+import { PassageDialog } from "@/components/passage-dialog";
 import { inputClass, primaryButtonClass } from "@/components/ui";
+import { citationLabel, type Citation } from "@/lib/citation";
 import { draftReply } from "./ai-actions";
 import { sendReply, type SendState } from "./actions";
 import { advanceGuide } from "@/lib/guide";
@@ -31,6 +33,8 @@ export function Composer({
   const [showTemplate, setShowTemplate] = useState(openTemplate || !windowOpen);
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [citations, setCitations] = useState<Citation[]>([]);
+  const [openCitation, setOpenCitation] = useState<Citation | null>(null);
   const [state, action, pending] = useActionState<SendState, FormData>(
     async (prev, formData) => {
       const result = await sendReply(prev, formData);
@@ -51,10 +55,12 @@ export function Composer({
     const result = await draftReply(contactId);
     setDrafting(false);
     if (result.error || !result.draft) {
+      setCitations([]);
       setDraftError(result.error ?? "Could not draft a reply.");
       return;
     }
     setBody(result.draft);
+    setCitations(result.citations ?? []);
   }
 
   return (
@@ -128,6 +134,20 @@ export function Composer({
               {showTemplate ? "Hide template" : "Template"}
             </button>
           </div>
+          {citations.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {citations.map((citation) => (
+                <button
+                  key={`${citation.documentId}-${citation.page}-${citation.quote.slice(0, 20)}`}
+                  type="button"
+                  onClick={() => setOpenCitation(citation)}
+                  className="rounded-full border border-zinc-200 px-2 py-0.5 text-left text-[11px] font-medium text-zinc-600 hover:border-emerald-300 hover:text-emerald-800 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-emerald-200"
+                >
+                  {citationLabel(citation)}
+                </button>
+              ))}
+            </div>
+          )}
           {draftError ? (
             <p className="text-xs font-medium text-red-600 dark:text-red-400">{draftError}</p>
           ) : state?.error ? (
@@ -143,6 +163,7 @@ export function Composer({
       </div>
     </form>
       )}
+      <PassageDialog citation={openCitation} onClose={() => setOpenCitation(null)} />
     </div>
   );
 }

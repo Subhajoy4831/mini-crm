@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BoltIcon, ContactsIcon, HomeIcon, InboxIcon, TeamIcon } from "./icons";
+import { BoltIcon, BookIcon, ContactsIcon, HomeIcon, InboxIcon, TeamIcon } from "./icons";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: HomeIcon, exact: true },
   { href: "/inbox", label: "Inbox", icon: InboxIcon, exact: false },
   { href: "/contacts", label: "Contacts", icon: ContactsIcon, exact: false },
+  { href: "/knowledge", label: "Knowledge", icon: BookIcon, exact: false },
   { href: "/templates", label: "Quick replies", icon: BoltIcon, exact: false },
   { href: "/team", label: "Team", icon: TeamIcon, exact: false },
 ] as const;

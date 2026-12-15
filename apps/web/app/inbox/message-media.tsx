@@ -1,21 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { readCustomerFile } from "./ai-actions";
+import { readCustomerFile, type ReadingResult } from "./ai-actions";
+import { FileSuggestions } from "./file-suggestions";
 
 export function MessageMedia({
   messageId,
+  contactId,
   kind,
   filename,
   outbound,
 }: {
   messageId: string;
+  contactId: string;
   kind: string | null;
   filename: string | null;
   outbound: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  const [reading, setReading] = useState<string | null>(null);
+  const [reading, setReading] = useState<ReadingResult | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [readingNow, setReadingNow] = useState(false);
   const src = `/api/media/${messageId}`;
@@ -32,7 +35,7 @@ export function MessageMedia({
       setReadError(result.error ?? "Could not read that file.");
       return;
     }
-    setReading(result.reading);
+    setReading(result);
   }
 
   if (failed) {
@@ -91,7 +94,7 @@ export function MessageMedia({
         </button>
       )}
       {readError && <p className={`text-xs font-medium ${outbound ? "text-emerald-50" : "text-red-600"}`}>{readError}</p>}
-      {reading && <p className={`text-sm leading-relaxed whitespace-pre-wrap ${quiet}`}>{reading}</p>}
+      {reading?.reading && <FileSuggestions contactId={contactId} messageId={messageId} initial={reading} />}
     </div>
   );
 }
